@@ -2162,9 +2162,13 @@ class PlaybackService : MediaLibraryService() {
             VolumeLaw.mediaOutputType(am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
         }
 
+    /** The output type whose unusable volume curve was last logged. */
+    @Volatile private var unusableCurveLoggedFor: Int? = null
+
     /**
      * The device's own gain in dB at each STREAM_MUSIC index, on the output
-     * media plays on now; null where the platform cannot say (below API 28).
+     * media plays on now; null where the platform cannot say (below API 28)
+     * or gives a table that is not one ([VolumeLaw.isUsableCurve]).
      * On an absolute-volume output (most Bluetooth A2DP and LE audio, HDMI
      * with CEC) the sink applies its own curve to the index, and this one
      * only stands in for it.
@@ -2173,11 +2177,21 @@ class PlaybackService : MediaLibraryService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
         return try {
             val min = am.getStreamMinVolume(AudioManager.STREAM_MUSIC)
-            val table = (0..am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)).map { index ->
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val table = (0..max).map { index ->
                 if (index < min) Double.NEGATIVE_INFINITY
                 else am.getStreamVolumeDb(AudioManager.STREAM_MUSIC, index, deviceType).toDouble()
             }
-            table::get
+            if (VolumeLaw.isUsableCurve(max, table::get)) {
+                table::get
+            } else {
+                // Asked on every volume change: warn only when the output changes.
+                if (unusableCurveLoggedFor != deviceType) {
+                    unusableCurveLoggedFor = deviceType
+                    Log.w(TAG, "Unusable dB volume curve for output type $deviceType; using native steps: $table")
+                }
+                null
+            }
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "No volume curve for output type $deviceType", e)
             null

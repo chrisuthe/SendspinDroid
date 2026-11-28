@@ -24,6 +24,34 @@ internal object VolumeLaw {
     fun amplitude(volume: Int): Float = (volume.coerceIn(0, 100) / 100.0).pow(1.5).toFloat()
 
     /**
+     * Whether [dbAt] is a dB attenuation curve that [indexFor] can go by:
+     * finite, below 0 dB at the lowest audible index and rising to at most
+     * 0 dB at [maxIndex]. Some vendors return something else (Samsung One UI
+     * gives linear amplitudes from 0 to 1), and the caller then falls back to
+     * the device's own steps. Leading minus-infinity entries, the indices
+     * below the stream's minimum, are skipped.
+     */
+    fun isUsableCurve(maxIndex: Int, dbAt: (Int) -> Double): Boolean {
+        val lowest = (1..maxIndex).firstOrNull { dbAt(it) != Double.NEGATIVE_INFINITY } ?: return false
+        if (lowest >= maxIndex) return false
+        val first = dbAt(lowest)
+        val last = dbAt(maxIndex)
+        if (!first.isFinite() || !last.isFinite()) return false
+        if (first >= -TOLERANCE_DB || last <= first + TOLERANCE_DB) return false
+        // Positive gain at maximum is possible in theory, but the Android API
+        // describes 0 dB as the typical maximum, and a table that is not in dB
+        // can end above it.
+        if (last > TOLERANCE_DB) return false
+        var previous = first
+        for (index in lowest + 1..maxIndex) {
+            val current = dbAt(index)
+            if (!current.isFinite() || current + TOLERANCE_DB < previous) return false
+            previous = current
+        }
+        return true
+    }
+
+    /**
      * The index for [volume]: the lowest one whose device gain reaches the
      * target, so the gain left for the track is at most 0 dB. A volume above
      * 0 never maps to index 0, which is silent.
