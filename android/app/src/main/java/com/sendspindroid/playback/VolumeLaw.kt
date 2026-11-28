@@ -23,19 +23,27 @@ internal object VolumeLaw {
     /** The spec's linear amplitude for [volume]. */
     fun amplitude(volume: Int): Float = (volume.coerceIn(0, 100) / 100.0).pow(1.5).toFloat()
 
-    /** Fall back to native volume steps if vendor does not return usable volume curve */
+    /**
+     * Whether [dbAt] is a dB attenuation curve that [indexFor] can go by:
+     * finite, below 0 dB at the lowest audible index and rising to at most
+     * 0 dB at [maxIndex]. Some vendors return something else (Samsung One UI
+     * gives linear amplitudes from 0 to 1), and the caller then falls back to
+     * the device's own steps. Leading minus-infinity entries, the indices
+     * below the stream's minimum, are skipped.
+     */
     fun isUsableCurve(maxIndex: Int, dbAt: (Int) -> Double): Boolean {
-        if (maxIndex < 2) return false
-        val first = dbAt(1)
+        val lowest = (1..maxIndex).firstOrNull { dbAt(it) != Double.NEGATIVE_INFINITY } ?: return false
+        if (lowest >= maxIndex) return false
+        val first = dbAt(lowest)
         val last = dbAt(maxIndex)
         if (!first.isFinite() || !last.isFinite()) return false
         if (first >= -TOLERANCE_DB || last <= first + TOLERANCE_DB) return false
         // Positive gain at maximum is possible in theory, but the Android API
-        // describes 0 dB as the typical maximum and these tables are unsafe for
-        // mapping perceived loudness. Falling back is preferable to near-mute volumes.
+        // describes 0 dB as the typical maximum, and a table that is not in dB
+        // can end above it.
         if (last > TOLERANCE_DB) return false
         var previous = first
-        for (index in 2..maxIndex) {
+        for (index in lowest + 1..maxIndex) {
             val current = dbAt(index)
             if (!current.isFinite() || current + TOLERANCE_DB < previous) return false
             previous = current
@@ -50,15 +58,13 @@ internal object VolumeLaw {
      */
     fun indexFor(volume: Int, maxIndex: Int, dbAt: (Int) -> Double): Int {
         if (volume <= 0) return 0
-        // 100% means full hardware output, even with a misleading dB table.
-        if (volume >= 100) return maxIndex
         val target = targetDb(volume)
         return (1..maxIndex).firstOrNull { dbAt(it) >= target - TOLERANCE_DB } ?: maxIndex
     }
 
     /** Gain for the track that brings [index]'s device gain down to [volume]'s target. */
     fun trackGainFor(volume: Int, index: Int, dbAt: (Int) -> Double): Float {
-        if (volume <= 0 || index <= 0 || volume >= 100) return 1f
+        if (volume <= 0 || index <= 0) return 1f
         val residualDb = targetDb(volume) - dbAt(index)
         return 10.0.pow(residualDb / 20.0).coerceIn(0.0, 1.0).toFloat()
     }

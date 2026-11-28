@@ -22,6 +22,8 @@ import io.mockk.mockkObject
 import io.mockk.runs
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -94,6 +96,7 @@ class PlaybackServiceTvVolumeTest {
         UserSettings.resetForTesting()
         ShadowTvAudioManager.fullVolume = false
         ShadowTvAudioManager.volumeFixed = false
+        ShadowTvAudioManager.volumeDb = null
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
@@ -234,12 +237,34 @@ class PlaybackServiceTvVolumeTest {
         assertEquals(deviceVolume(10), service.playbackState.value.volume)
         assertEquals(1f, trackGain(service), 0f)
     }
+
+    @Test
+    fun `an output whose table is not in dB takes the device's own steps`() {
+        // One UI's linear amplitudes, 3 dB a step (#380): read as dB, every
+        // one reaches every target, so each volume took index 1
+        ShadowTvAudioManager.volumeDb = { if (it == 0) 0f else 10f.pow(-3f * (maxIndex - it) / 20f) }
+        routeMediaTo(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+        val service = start()
+
+        for (volume in listOf(20, 50, 100)) {
+            service.setVolume(volume / 100f)
+            val expected = (volume * maxIndex / 100f).roundToInt()
+            assertEquals(expected, audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
+            assertEquals(1f, trackGain(service), 0f)
+        }
+
+        // The hardware keys: every index reported as 100
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 7, 0)
+        syncOutputVolume(service)
+        assertEquals((7 * 100f / maxIndex).roundToInt(), service.playbackState.value.volume)
+    }
 }
 
 /**
  * AudioManager on an Android TV box over HDMI. [fullVolume]: the platform
  * keeps the STREAM_MUSIC index at max whatever is set (HDMI with CEC), and
  * isVolumeFixed does not say so. [volumeFixed]: a fixed-volume device.
+ * [volumeDb]: what getStreamVolumeDb gives at an index, if not Robolectric's own.
  */
 @Implements(AudioManager::class)
 class ShadowTvAudioManager : ShadowAudioManager() {
@@ -252,8 +277,13 @@ class ShadowTvAudioManager : ShadowAudioManager() {
     @Implementation
     fun isVolumeFixed(): Boolean = volumeFixed
 
+    @Implementation
+    override fun getStreamVolumeDb(streamType: Int, index: Int, deviceType: Int): Float =
+        volumeDb?.invoke(index) ?: super.getStreamVolumeDb(streamType, index, deviceType)
+
     companion object {
         var fullVolume = false
         var volumeFixed = false
+        var volumeDb: ((Int) -> Float)? = null
     }
 }

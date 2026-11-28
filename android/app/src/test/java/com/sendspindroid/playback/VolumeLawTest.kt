@@ -65,28 +65,46 @@ class VolumeLawTest {
     fun `zero to one dB table is invalid on every device`() {
         val broken: (Int) -> Double = { it.toDouble() / maxIndex }
         assertFalse(VolumeLaw.isUsableCurve(maxIndex, broken))
-        assertEquals(maxIndex, VolumeLaw.indexFor(100, maxIndex, broken))
-        assertEquals(1f, VolumeLaw.trackGainFor(100, maxIndex, broken), 0f)
     }
 
     @Test
-    fun `flat reversed nonfinite and positive dB tables are invalid`() {
+    fun `the linear amplitudes a Samsung tablet reports are not a dB curve`() {
+        // getStreamVolumeDb on a Galaxy Tab A8 (One UI, A2DP), from #380:
+        // every value reaches 100's target, so every volume took index 1
+        val samsung = listOf(
+            0.0, 0.007943281903862953, 0.01122018601745367, 0.015848929062485695,
+            0.02238721214234829, 0.03162277489900589, 0.04466835409402847, 0.06309574097394943,
+            0.08912508934736252, 0.1258925348520279, 0.17782793939113617, 0.25118863582611084,
+            0.3548133671283722, 0.501187264919281, 0.7079457640647888, 1.0,
+        )
+        assertEquals(1, VolumeLaw.indexFor(50, maxIndex, samsung::get))
+        assertFalse(VolumeLaw.isUsableCurve(maxIndex, samsung::get))
+    }
+
+    @Test
+    fun `indices below the stream minimum do not make a curve unusable`() {
+        // The service puts minus infinity below getStreamMinVolume
+        val minIndex = 3
+        val curve: (Int) -> Double = { if (it < minIndex) Double.NEGATIVE_INFINITY else dbAt(it) }
+        assertTrue(VolumeLaw.isUsableCurve(maxIndex, curve))
+        // Nothing audible, or only the top index
+        assertFalse(VolumeLaw.isUsableCurve(maxIndex) { Double.NEGATIVE_INFINITY })
+        assertFalse(VolumeLaw.isUsableCurve(maxIndex) { if (it < maxIndex) Double.NEGATIVE_INFINITY else 0.0 })
+        assertFalse(VolumeLaw.isUsableCurve(1, dbAt))
+    }
+
+    @Test
+    fun `flat reversed nonfinite positive and dipping dB tables are invalid`() {
         val flat: (Int) -> Double = { if (it == 0) Double.NEGATIVE_INFINITY else 0.0 }
         val reversed: (Int) -> Double = { -it.toDouble() }
         val nan: (Int) -> Double = { if (it == 8) Double.NaN else dbAt(it) }
         val positive: (Int) -> Double = { dbAt(it) + 3.0 }
+        val dip: (Int) -> Double = { if (it == 8) dbAt(7) - 1.0 else dbAt(it) }
         assertFalse(VolumeLaw.isUsableCurve(maxIndex, flat))
         assertFalse(VolumeLaw.isUsableCurve(maxIndex, reversed))
         assertFalse(VolumeLaw.isUsableCurve(maxIndex, nan))
         assertFalse(VolumeLaw.isUsableCurve(maxIndex, positive))
-    }
-
-    @Test
-    fun `100 percent uses maximum step even on malformed curve`() {
-        val misleading: (Int) -> Double = { 0.0 }
-        assertEquals(maxIndex, VolumeLaw.indexFor(100, maxIndex, misleading))
-        assertEquals(1f, VolumeLaw.trackGainFor(100, maxIndex, misleading), 0f)
-        assertEquals(0, VolumeLaw.indexFor(0, maxIndex, misleading))
+        assertFalse(VolumeLaw.isUsableCurve(maxIndex, dip))
     }
 
     @Test

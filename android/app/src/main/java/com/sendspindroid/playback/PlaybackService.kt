@@ -2162,9 +2162,13 @@ class PlaybackService : MediaLibraryService() {
             VolumeLaw.mediaOutputType(am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type })
         }
 
+    /** The output type whose unusable volume curve was last logged. */
+    @Volatile private var unusableCurveLoggedFor: Int? = null
+
     /**
      * The device's own gain in dB at each STREAM_MUSIC index, on the output
-     * media plays on now; null where the platform cannot say (below API 28).
+     * media plays on now; null where the platform cannot say (below API 28)
+     * or gives a table that is not one ([VolumeLaw.isUsableCurve]).
      * On an absolute-volume output (most Bluetooth A2DP and LE audio, HDMI
      * with CEC) the sink applies its own curve to the index, and this one
      * only stands in for it.
@@ -2181,7 +2185,11 @@ class PlaybackService : MediaLibraryService() {
             if (VolumeLaw.isUsableCurve(max, table::get)) {
                 table::get
             } else {
-                Log.w(TAG, "Unusable dB volume curve for output type $deviceType; using native steps")
+                // Asked on every volume change: warn only when the output changes.
+                if (unusableCurveLoggedFor != deviceType) {
+                    unusableCurveLoggedFor = deviceType
+                    Log.w(TAG, "Unusable dB volume curve for output type $deviceType; using native steps: $table")
+                }
                 null
             }
         } catch (e: IllegalArgumentException) {
