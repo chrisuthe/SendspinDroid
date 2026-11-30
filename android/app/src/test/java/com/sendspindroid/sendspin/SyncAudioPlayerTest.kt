@@ -181,8 +181,7 @@ class SyncAudioPlayerTest {
         assertTrue("Should be dropping for positive error", dropEvery > 0)
         assertEquals("Should not be inserting for positive error", 0, insertEvery)
 
-        // One frame per 20ms (960 frames) is 0.1%; the spec allows 0.5% (1 in 200)
-        assertEquals("Drop interval should be 20ms of frames", sampleRate / 50, dropEvery)
+        // The spec allows 0.5%: 1 frame in 200
         assertTrue("Drop rate must stay within 0.5%", 1.0 / dropEvery <= 0.005)
     }
 
@@ -207,7 +206,6 @@ class SyncAudioPlayerTest {
         assertEquals("Should not be dropping for negative error", 0, dropEvery)
         assertTrue("Should be inserting for negative error", insertEvery > 0)
 
-        assertEquals("Insert interval should be 20ms of frames", sampleRate / 50, insertEvery)
         assertTrue("Insert rate must stay within 0.5%", 1.0 / insertEvery <= 0.005)
     }
 
