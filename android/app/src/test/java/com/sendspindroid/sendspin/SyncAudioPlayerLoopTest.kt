@@ -257,6 +257,108 @@ class SyncAudioPlayerLoopTest {
     }
 
     // ========================================================================
+    // The flush and the restart of the track
+    // ========================================================================
+
+    /** Notes the order of the calls on the track, and the bytes written since the last flush. */
+    private class OrderSink(private val inner: FakeAudioSink = FakeAudioSink()) : AudioSink by inner {
+        val calls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        var bytesSinceFlush = 0
+        val bytesAtPlay = mutableListOf<Int>()
+        var duringFlush: () -> Unit = {}
+        var duringWrite: () -> Unit = {}
+        var duringPlay: () -> Unit = {}
+
+        override fun pause() {
+            calls += "pause"
+        }
+
+        override fun flush() {
+            calls += "flush"
+            bytesSinceFlush = 0
+            duringFlush()
+        }
+
+        override fun write(buffer: ByteArray, offset: Int, size: Int): Int {
+            bytesSinceFlush += size
+            duringWrite()
+            return size
+        }
+
+        override fun play() {
+            duringPlay()
+            calls += "play"
+            bytesAtPlay += bytesSinceFlush
+        }
+    }
+
+    private fun onAnotherThread(block: () -> Unit) = thread { block() }.join(5_000)
+
+    @Test
+    fun `the track is not set playing empty after a flush`() {
+        val sink = OrderSink()
+        val p = newPlayer(sink)
+
+        p.clearBuffer()
+        step(p)
+
+        val cushion = 50 * sampleRate / 1000 * bytesPerFrame
+        assertEquals(listOf(cushion), sink.bytesAtPlay)
+        assertEquals("as deep as the keepalive keeps it", cushion + sampleRate / 100 * bytesPerFrame, sink.bytesSinceFlush)
+        assertEquals("all of it counted", sink.bytesSinceFlush.toLong() / bytesPerFrame,
+            field<AtomicLong>(p, "totalFramesWritten").get())
+    }
+
+    @Test
+    fun `a pause during the flush is not undone by it`() {
+        val sink = OrderSink()
+        val p = newPlayer(sink)
+        sink.duringFlush = { onAnotherThread { p.pause() } }
+
+        p.clearBuffer()
+        step(p)
+
+        assertFalse("set playing while paused: ${sink.calls}", "play" in sink.calls)
+
+        sink.duringFlush = {}
+        p.resume()
+        step(p)
+
+        assertEquals("the resume sets it playing", "play", sink.calls.last())
+    }
+
+    @Test
+    fun `a pause just as the track is set playing again takes effect after it`() {
+        val sink = OrderSink()
+        val p = newPlayer(sink)
+        lateinit var pauser: Thread
+        sink.duringPlay = {
+            pauser = thread { p.pause() }
+            pauser.join(200)
+        }
+
+        p.clearBuffer()
+        step(p)
+        pauser.join(5_000)
+
+        assertEquals("left playing while paused: ${sink.calls}", "pause", sink.calls.last())
+    }
+
+    @Test
+    fun `a clear during the flush does not set the track playing empty`() {
+        val sink = OrderSink()
+        val p = newPlayer(sink)
+        sink.duringWrite = { sink.duringWrite = {}; onAnotherThread { p.clearBuffer() } }
+
+        p.clearBuffer()
+        step(p)
+        step(p)
+
+        val cushion = 50 * sampleRate / 1000 * bytesPerFrame
+        assertEquals("played once, with the cushion: ${sink.calls}", listOf(cushion), sink.bytesAtPlay)
+    }
+
+    // ========================================================================
     // A chunk from before a clear
     // ========================================================================
 
