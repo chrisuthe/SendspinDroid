@@ -834,18 +834,26 @@ class SyncAudioPlayer(
      * is reset while the loop is using it.
      */
     private fun resetPlayback() {
+        // The flush restarts the track's frame position from zero
+        totalFramesWritten.set(0)
         val track = audioSink
         if (track != null) {
             try {
                 track.pause()
                 track.flush()
-                track.play()
+                // The mixer reads the track as soon as it plays: set playing
+                // empty, it underruns until the first write.
+                writeSilence(track, (TRACK_CUSHION_US * sampleRate) / 1_000_000)
+                // A pause or another clear can have come in meanwhile. The
+                // resume, or the next reset, sets the track playing then: a
+                // paused one would run dry, the loop no longer feeding it.
+                stateLock.withLock {
+                    if (!isPaused.get() && !resetRequested) track.play()
+                }
             } catch (e: IllegalStateException) {
                 PlayerLog.Audio.w("Failed to flush AudioTrack", e)
             }
         }
-        // The flush restarts the track's frame position from zero
-        totalFramesWritten.set(0)
 
         // Reset DAC timestamp stability tracking so it re-warms
         consecutiveValidTimestamps = 0
