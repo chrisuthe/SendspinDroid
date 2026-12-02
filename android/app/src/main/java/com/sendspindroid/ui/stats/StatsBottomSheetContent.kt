@@ -367,7 +367,7 @@ private fun SyncSummary(state: StatsState) {
         !state.isPlaying -> playbackLabel(state.playbackState) to null
         state.gracePeriodRemainingUs >= 0 -> stringResource(R.string.stats_summary_settling) to ColorWarning
         absError <= SYNC_DEADBAND_US -> stringResource(R.string.stats_summary_in_sync) to ColorGood
-        absError < SYNC_RESYNC_US -> stringResource(R.string.stats_summary_correcting) to ColorGood
+        absError < SYNC_FLOOR_US -> stringResource(R.string.stats_summary_correcting) to ColorGood
         else -> stringResource(R.string.stats_summary_out_of_sync) to ColorBad
     }
     Surface(

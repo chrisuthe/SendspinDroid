@@ -821,6 +821,21 @@ class SyncAudioPlayerLoopTest {
     }
 
     @Test
+    fun `what a restart is off by is resynced in one shot`() {
+        steadyPlay(nowUs + 400_000L, count = 400)
+        timeFilter.setUserSyncOffsetMs(800.0)
+        tickUntilRealigning()
+        tickUntilPlaying(maxTicks = 200)
+        val resyncs = player.getStats().syncCorrections
+
+        timeFilter.setUserSyncOffsetMs(805.0)
+        repeat(100) { tick() }
+
+        assertEquals(resyncs + 1, player.getStats().syncCorrections)
+        assertTrue("sync error ${player.getSyncErrorUs()}us", kotlin.math.abs(player.getSyncErrorUs()) < 1_000L)
+    }
+
+    @Test
     fun `resume after a pause realigns the queue through start gating`() {
         val firstServerTimeUs = nowUs + 400_000L
         queueNumberedStream(firstServerTimeUs, count = 400)

@@ -298,7 +298,7 @@ class SyncErrorFilterTest {
             if (passedAtMs < 0 && f.offsetMicros > 1_000L) passedAtMs = ms - 10_000
         }
         // Measured: past the 1 ms floor 580 ms after the step, which is how
-        // long a real step waits for the one-shot resync (audit E2-25)
+        // long a real step waits for the correction to speed up (audit E2-25)
         assertTrue("passed 1 ms ${passedAtMs}ms after the step", passedAtMs in 1..1_000)
         assertEquals(1_500.0, f.offsetMicros.toDouble(), 150.0)
     }

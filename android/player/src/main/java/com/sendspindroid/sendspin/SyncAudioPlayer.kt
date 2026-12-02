@@ -176,8 +176,9 @@ interface SyncAudioPlayerCallback {
  * insert/drop which is completely imperceptible:
  * - Behind schedule: Drop frames to catch up (skip input samples)
  * - Ahead of schedule: Insert duplicate frames to slow down
- * - At most one 21us step per 20ms (0.1% speed change)
- * - Past +/-1ms: one-shot resync instead
+ * - One 21us step per 20ms (0.1% speed change), closer together past +/-1ms
+ *   as far as it takes to be back within 10s, up to the spec's 0.5%
+ * - Past +/-50ms, more than that can bring back: one-shot resync instead
  * - At startup, after the output runs dry and past +/-500ms: start gating
  *
  * ## Architecture
@@ -207,14 +208,20 @@ class SyncAudioPlayer(
         // Sync correction thresholds (microseconds), from the spec's suggested
         // strategy (roles/player/v1.md, "Sample deletion and insertion")
         private const val DEADBAND_THRESHOLD_US = 100L          // 100us - no correction needed
-        private const val SNAP_THRESHOLD_US = 1_000L            // 1ms accuracy floor - one-shot resync beyond it
+        private const val ACCURACY_FLOOR_US = 1_000L            // 1ms - an error past it is brought back in RECOVERY_US
+        private const val SNAP_THRESHOLD_US = 50_000L           // 50ms - more than the speed cap brings back in that time
 
         // Soft correction: one step of CORRECTION_STEP_US of audio (1 frame at
-        // 48kHz) at most every CORRECTION_INTERVAL_US. 21us per 20ms is a 0.1%
-        // speed change, inside the spec's +/-0.5% over 150ms, and corrects 1ms
-        // of error per second.
+        // 48kHz) every CORRECTION_INTERVAL_US. 21us per 20ms is a 0.1% speed
+        // change and corrects 1ms of error per second. An error that this
+        // would not bring back within RECOVERY_US gets the steps closer
+        // together, up to the spec's +/-0.5% over any 150ms ("Correction
+        // Quality"): MAX_CORRECTION_US of steps per SPEED_WINDOW_US.
         private const val CORRECTION_STEP_US = 21L
         private const val CORRECTION_INTERVAL_US = 20_000L
+        private const val RECOVERY_US = 9_000_000L              // of the 10s, the rest is for noticing and for drift
+        private const val SPEED_WINDOW_US = 150_000L
+        private const val MAX_CORRECTION_US = 750L
 
         // Startup grace period - no corrections until timing stabilizes (Windows SDK: 500ms)
         private const val STARTUP_GRACE_PERIOD_US = 500_000L    // 500ms grace period
@@ -428,10 +435,21 @@ class SyncAudioPlayer(
     // Sample insert/drop correction state
     private val correctionFrames = maxOf(1, ((CORRECTION_STEP_US * sampleRate + 500_000) / 1_000_000).toInt())
     private val correctionIntervalFrames = ((CORRECTION_INTERVAL_US * sampleRate) / 1_000_000).toInt()
+
+    // The closest the steps may come: the window of the speed limit shared out
+    // among the steps that fit in it, rounded up so no window holds one more.
+    // That is in frames played; a drop takes its own frames off what is read.
+    private val minCorrectionIntervalFrames = run {
+        val windowFrames = (SPEED_WINDOW_US * sampleRate / 1_000_000).toInt()
+        val steps = maxOf(1, (MAX_CORRECTION_US * sampleRate / 1_000_000).toInt() / correctionFrames)
+        (windowFrames + steps - 1) / steps + correctionFrames
+    }
+    private var correctionEveryFrames = correctionIntervalFrames  // Spacing of the steps now
     private var insertEveryNFrames: Int = 0      // Duplicating a frame every N frames (slow down), 0 = off
     private var dropEveryNFrames: Int = 0        // Dropping a frame every N frames (speed up), 0 = off
     private var framesSinceCorrection: Int = 0   // Frames written since the last correction slot
     private var snapDropFrames: Long = 0         // One-shot resync: leading frames still to drop
+    private var startSnapPending = true          // The start's own error has yet to be judged (see updateSyncError)
     private var largeErrorReadings = 0           // Consecutive readings past REANCHOR_THRESHOLD_US, each its own timestamp
     private var largeErrorTimestampNs = Long.MIN_VALUE  // Timestamp the last of them came from
 
@@ -1277,6 +1295,7 @@ class SyncAudioPlayer(
         samplesReadSinceStart = 0L
         syncErrorUs = 0L
         syncErrorFilter.reset()
+        startSnapPending = true
         largeErrorReadings = 0
         largeErrorTimestampNs = Long.MIN_VALUE
     }
@@ -1785,14 +1804,20 @@ class SyncAudioPlayer(
     }
 
     /**
-     * Decide whether the next correction step drops or duplicates frames.
+     * Decide whether the next correction step drops or duplicates frames, and
+     * how soon the one after it may follow.
      *
      * Follows the spec's suggested strategy (roles/player/v1.md, "Sample
      * deletion and insertion"): outside a ~100us dead band, remove or repeat
-     * [correctionFrames] frames (21us of audio) so the error shrinks. The
-     * decision is taken once per [correctionIntervalFrames] (20ms), which
-     * bounds the speed change to about 0.1% -- well inside the spec's +/-0.5%
-     * over 150ms -- while still absorbing 1ms of drift per second.
+     * [correctionFrames] frames (21us of audio) so the error shrinks. One step
+     * per [correctionIntervalFrames] (20ms) changes the speed by about 0.1%
+     * and absorbs 1ms of drift per second.
+     *
+     * "Raise N up to this limit when a larger error needs it to come back
+     * within +/-1 ms in 10 seconds": past the floor the steps come closer
+     * together instead, which reaches the limit in smaller steps. The spacing
+     * is kept until the error is back inside the floor; widened again as the
+     * error shrinks, it would take far longer than that.
      *
      * Sign convention: positive error = audio reaches the DAC late -> DROP,
      * negative error = early -> INSERT.
@@ -1800,8 +1825,14 @@ class SyncAudioPlayer(
     private fun updateCorrectionSchedule() {
         val errorUs = syncErrorFilter.offsetMicros
         val allowed = correctionsAllowed(nowNs() / 1000)
-        dropEveryNFrames = if (allowed && errorUs > DEADBAND_THRESHOLD_US) correctionIntervalFrames else 0
-        insertEveryNFrames = if (allowed && errorUs < -DEADBAND_THRESHOLD_US) correctionIntervalFrames else 0
+        correctionEveryFrames = if (allowed && abs(errorUs) > ACCURACY_FLOOR_US) {
+            val neededFrames = correctionFrames * RECOVERY_US / abs(errorUs)
+            minOf(correctionEveryFrames.toLong(), neededFrames).toInt().coerceAtLeast(minCorrectionIntervalFrames)
+        } else {
+            correctionIntervalFrames
+        }
+        dropEveryNFrames = if (allowed && errorUs > DEADBAND_THRESHOLD_US) correctionEveryFrames else 0
+        insertEveryNFrames = if (allowed && errorUs < -DEADBAND_THRESHOLD_US) correctionEveryFrames else 0
     }
 
     /**
@@ -1858,7 +1889,7 @@ class SyncAudioPlayer(
 
     /**
      * Write PCM from [startOffset], dropping or duplicating [correctionFrames]
-     * frames at most once per [correctionIntervalFrames].
+     * frames at most once per [correctionEveryFrames].
      *
      * Drop leaves out the last frames of a slice so its neighbours abut;
      * duplicate repeats the last frame of the slice. Everything else is
@@ -1873,13 +1904,13 @@ class SyncAudioPlayer(
         while (pcmData.size - offset >= bytesPerFrame) {
             val frames = minOf(
                 (pcmData.size - offset) / bytesPerFrame,
-                correctionIntervalFrames - framesSinceCorrection
+                correctionEveryFrames - framesSinceCorrection
             )
             framesSinceCorrection += frames
             var size = frames * bytesPerFrame
             var duplicates = 0
 
-            if (framesSinceCorrection >= correctionIntervalFrames) {
+            if (framesSinceCorrection >= correctionEveryFrames) {
                 framesSinceCorrection = 0
                 updateCorrectionSchedule()
                 // The filter is told about each step so it keeps estimating the
@@ -1892,6 +1923,11 @@ class SyncAudioPlayer(
                     duplicates = correctionFrames
                     framesInserted += correctionFrames
                     syncErrorFilter.shift(correctionFrames * microsPerSample)
+                } else if (dropEveryNFrames > 0) {
+                    // Due too early in the chunk to drop anything: try again
+                    // a few frames on. A whole interval on, with chunks of
+                    // that length, it would be here again every time.
+                    framesSinceCorrection = correctionEveryFrames - correctionFrames - 1
                 }
             }
 
@@ -1945,10 +1981,18 @@ class SyncAudioPlayer(
      *   Negative = chunk reaches the DAC early -> need INSERT
      *
      * One-shot resync (spec: "Large errors and startup"): once the smoothed
-     * error is past the +/-1ms floor, drop a leading prefix equal to the error
-     * if late, or write silence of the same duration if early. This reading
-     * must agree with the estimate from the readings before it, so a single
-     * bad timestamp cannot trigger it.
+     * error is past [SNAP_THRESHOLD_US], more than soft correction can bring
+     * back in 10 seconds, drop a leading prefix equal to the error if late, or
+     * write silence of the same duration if early. This reading must agree
+     * with the estimate from the readings before it, so a single bad timestamp
+     * cannot trigger it.
+     *
+     * What a start was off by is resynced too, from +/-1 ms ("on a new
+     * connection, stream/start [...] or recovery from underrun, snap to the
+     * correct position in one shot instead of soft-correcting"): start gating
+     * placed it from one reading, or from none. It is judged once, by the
+     * readings of the grace period together, so that timestamps that jitter
+     * cannot keep resyncing it.
      *
      * An error past [REANCHOR_THRESHOLD_US] is only counted here; the loop
      * realigns the queue through start gating once readings confirm it.
@@ -1963,7 +2007,11 @@ class SyncAudioPlayer(
 
         val errorUs = timeFilter.clientToServer(dacTimeUs) - chunk.serverTimeMicros
         syncErrorUs = errorUs
-        startTimeCalibrated = true
+        if (!startTimeCalibrated) {
+            startTimeCalibrated = true
+            // The grace period is for readings to settle: it starts with them
+            if (playingStateEnteredAtUs > 0) playingStateEnteredAtUs = nowUs
+        }
         if (abs(errorUs) > REANCHOR_THRESHOLD_US) {
             // Chunks written back to back can be measured against the same
             // timestamp; a reading confirms another only from a newer one.
@@ -1980,11 +2028,14 @@ class SyncAudioPlayer(
         syncErrorFilter.update(errorUs, nowUs)
 
         if (!correctionsAllowed(nowUs)) return
-        val late = errorUs > SNAP_THRESHOLD_US && smoothedUs > SNAP_THRESHOLD_US
-        val early = errorUs < -SNAP_THRESHOLD_US && smoothedUs < -SNAP_THRESHOLD_US
+        val judgingStart = startSnapPending
+        startSnapPending = false
+        val thresholdUs = if (judgingStart) ACCURACY_FLOOR_US else SNAP_THRESHOLD_US
+        val late = errorUs > thresholdUs && smoothedUs > thresholdUs
+        val early = errorUs < -thresholdUs && smoothedUs < -thresholdUs
         if (!late && !early) return
 
-        val frames = (abs(errorUs) * sampleRate) / 1_000_000
+        val frames = (abs(if (judgingStart) smoothedUs else errorUs) * sampleRate) / 1_000_000
         if (late) {
             snapDropFrames = frames
         } else {

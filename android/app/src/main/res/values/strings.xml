@@ -70,7 +70,7 @@
     <string name="stats_start_aligned">Start aligned to output</string>
     <string name="stats_settling">Settling</string>
     <string name="stats_manual_offset">Manual offset</string>
-    <string name="stats_sync_note">Positive is late. Left alone within +/-0.10 ms, nudged back outside it, resynced in one step past 1 ms.</string>
+    <string name="stats_sync_note">Positive is late. Left alone within +/-0.10 ms, nudged back outside it, resynced in one step past 50 ms.</string>
     <string name="stats_clock_synced">Synchronized</string>
     <string name="stats_clock_synced_after">Yes, after %.1f s</string>
     <string name="stats_clock_drift">Drift</string>

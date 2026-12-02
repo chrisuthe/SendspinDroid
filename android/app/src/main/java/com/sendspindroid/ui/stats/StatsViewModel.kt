@@ -282,16 +282,16 @@ data class StatsState(
 enum class ThresholdStatus { GOOD, WARNING, BAD }
 
 // The player leaves the error alone inside +/-0.1 ms, nudges it back outside
-// that, and resyncs in one step past 1 ms. A smoothed error under 1 ms is the
+// that, and resyncs in one step past 50 ms. A smoothed error under 1 ms is the
 // player working as designed; past it something has knocked it out of sync.
 const val SYNC_DEADBAND_US = 100L
-const val SYNC_RESYNC_US = 1_000L
+const val SYNC_FLOOR_US = 1_000L
 
 fun getSyncErrorStatus(errorUs: Long): ThresholdStatus {
     val absError = abs(errorUs)
     return when {
-        absError < SYNC_RESYNC_US -> ThresholdStatus.GOOD
-        absError < 5 * SYNC_RESYNC_US -> ThresholdStatus.WARNING
+        absError < SYNC_FLOOR_US -> ThresholdStatus.GOOD
+        absError < 5 * SYNC_FLOOR_US -> ThresholdStatus.WARNING
         else -> ThresholdStatus.BAD
     }
 }
