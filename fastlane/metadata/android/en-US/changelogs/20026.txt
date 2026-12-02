@@ -1,0 +1,7 @@
+Fixes:
+- Small sync errors are corrected gradually, with no audible jump
+- Fewer brief dropouts when skipping, seeking or resuming
+- Server volume control works again on some Samsung devices
+- Now Playing stays on screen in short and square windows
+New:
+- Now Playing shows when the player is muted, and the speaker icon toggles mute
