@@ -103,7 +103,9 @@ class FakeSendSpinServer(
         sendServerActivate(activities = listOf("playback"), activeRoles = activeRoles)
         // A player's state follows the first clock reading; wait for it, so
         // the test goes on from a connection that has settled.
-        transport.hasSentMessageContaining("client/state")
+        check(transport.hasSentMessageContaining("client/state")) {
+            "the client sent no client/state after the activation and a clock reading"
+        }
         handshakeCompleted = true
     }
 
