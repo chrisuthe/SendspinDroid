@@ -494,9 +494,21 @@ abstract class SendSpinProtocolHandler(
                 playerRoleActive = activeRoles.contains(ROLE_PLAYER_V1),
                 format = preferredFormat,
                 artworkRoleActive = activeRoles.contains(SendSpinProtocol.Roles.ARTWORK),
+                offerSetOutputDelay = offersSetOutputDelay(),
             )
         }
     }
+
+    /**
+     * Whether `set_output_delay` is listed in the player's `supported_commands`.
+     *
+     * "A client that holds a pairing record MUST NOT list `'set_output_delay'`
+     * on an unpaired session. A client that holds none MAY list it there, until
+     * it is paired" (roles/player/v1.md, "Output delay"). A paired session is
+     * one keyed by a long-term PSK.
+     */
+    private fun offersSetOutputDelay(): Boolean =
+        matchedPskCategory() == PskCategory.LONG_TERM || trustStore()?.listRecords().isNullOrEmpty()
 
     private fun requiredLeadTimeMs(): Int = syncOffsetLeadMs() + if (outputStarted) {
         SendSpinProtocol.PlayerTiming.REQUIRED_LEAD_TIME_WARM_MS
@@ -2105,6 +2117,12 @@ abstract class SendSpinProtocolHandler(
                 sendPlayerStateUpdate()
             }
             is ServerCommandResult.SetOutputDelay -> {
+                // "commands absent from the client's current
+                // `supported_commands` are ignored by the client"
+                if (!offersSetOutputDelay()) {
+                    Log.w(tag, "Ignoring set_output_delay: not offered on this session")
+                    return
+                }
                 Log.i(tag, "Server command: set output delay to ${result.delayMs}ms")
                 // This is NOT a sync-offset correction, which is how it used to
                 // be applied. roles/player/v1.md defines it as delay BEYOND the

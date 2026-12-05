@@ -305,6 +305,8 @@ object MessageBuilder {
      * @param artworkRoleActive whether to include the `artwork` object. A role
      *   that defines a state object must report it once active, and the server
      *   sends no artwork until it has.
+     * @param offerSetOutputDelay whether `supported_commands` lists
+     *   `set_output_delay`
      */
     fun buildPlayerState(
         volume: Int,
@@ -316,6 +318,7 @@ object MessageBuilder {
         playerRoleActive: Boolean = true,
         format: FormatEntry? = null,
         artworkRoleActive: Boolean = false,
+        offerSetOutputDelay: Boolean = true,
     ): String {
         val message = buildJsonObject {
             put("type", SendSpinProtocol.MessageType.CLIENT_STATE)
@@ -343,11 +346,12 @@ object MessageBuilder {
                     // Advertises settability, not reportability: the spec says a
                     // server "MUST NOT treat a reported volume or muted as
                     // settable while the matching command is absent" from this
-                    // list. We handle all three.
+                    // list. We handle all three, but `set_output_delay` is
+                    // withheld where the caller may not offer it.
                     put("supported_commands", buildJsonArray {
                         add(kotlinx.serialization.json.JsonPrimitive("volume"))
                         add(kotlinx.serialization.json.JsonPrimitive("mute"))
-                        add(kotlinx.serialization.json.JsonPrimitive("set_output_delay"))
+                        if (offerSetOutputDelay) add(kotlinx.serialization.json.JsonPrimitive("set_output_delay"))
                     })
                     if (format != null) put("format", formatObject(format))
                 })

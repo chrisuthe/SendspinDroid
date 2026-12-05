@@ -1,7 +1,10 @@
 package com.sendspindroid.sendspin.protocol
 
 import com.sendspindroid.sendspin.SendspinTimeFilter
+import com.sendspindroid.sendspin.crypto.InMemoryTrustStore
 import com.sendspindroid.sendspin.crypto.PskCategory
+import com.sendspindroid.sendspin.crypto.PskRecord
+import com.sendspindroid.sendspin.crypto.TrustStore
 import com.sendspindroid.sendspin.protocol.message.MessageBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -237,6 +240,53 @@ class SendSpinProtocolHandlerTest {
 
         assertEquals(listOf(1_000L), handler.audioChunks.map { it.first })
         assertTrue("discarded, not validated", handler.protocolFailures.isEmpty())
+    }
+
+    // rc2 roles/player/v1.md, "Output delay": "A client that holds a
+    // pairing record MUST NOT list `'set_output_delay'` on an unpaired
+    // session. A client that holds none MAY list it there, until it is paired."
+
+    private fun holdRecord() {
+        handler.store = InMemoryTrustStore(listOf(PskRecord("psk-a", ByteArray(32), "other-server")))
+    }
+
+    private fun lastPlayerCommands(): String {
+        handler.sentMessages.clear()
+        handler.setVolume(0.3)
+        return handler.sentMessages.last { it.contains("client/state") }
+            .substringAfter("\"supported_commands\":").substringBefore("]")
+    }
+
+    @Test
+    fun `set_output_delay is not offered on an unpaired session while a record is held`() {
+        holdRecord()
+        val commands = lastPlayerCommands()
+        assertFalse(commands, commands.contains("set_output_delay"))
+        assertTrue(commands, commands.contains("volume"))
+    }
+
+    @Test
+    fun `set_output_delay is offered on a paired session`() {
+        holdRecord()
+        handler.matchedCategory = PskCategory.LONG_TERM
+        assertTrue(lastPlayerCommands().contains("set_output_delay"))
+    }
+
+    @Test
+    fun `set_output_delay is offered on an unpaired session while no record is held`() {
+        handler.store = InMemoryTrustStore()
+        assertTrue(lastPlayerCommands().contains("set_output_delay"))
+    }
+
+    @Test
+    fun `a set_output_delay that was not offered is ignored`() {
+        // "commands absent from the client's current `supported_commands`
+        // are ignored by the client"
+        holdRecord()
+        handler.handleTextMessageForTest(
+            """{"type":"server/command","payload":{"player":{"command":"set_output_delay","output_delay_ms":200}}}"""
+        )
+        assertEquals(0.0, handler.exposedTimeFilter().outputDelayMs, 0.0)
     }
 
     @Test
@@ -882,6 +932,10 @@ class TestProtocolHandler(
     val protocolFailures = mutableListOf<String>()
 
     override fun matchedPskCategory(): PskCategory = matchedCategory
+
+    var store: TrustStore? = null
+
+    override fun trustStore(): TrustStore? = store
 
     override fun isUnpairedAccessEnabled(): Boolean = unpairedAccess
 
