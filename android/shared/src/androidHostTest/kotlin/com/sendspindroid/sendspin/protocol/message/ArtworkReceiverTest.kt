@@ -33,6 +33,55 @@ class ArtworkReceiverTest {
     private fun assertError(result: ArtworkReceiver.Result) =
         assertTrue("expected a protocol error, got $result", result is ArtworkReceiver.Result.ProtocolError)
 
+    // --- An image over the limit ---
+
+    /** pack_artwork_announce(0, 1, MAX_IMAGE_BYTES + 1) */
+    private val oversizedAnnounce = "0802" + "0000000000000001" + "00800001"
+
+    /** Every part of an oversized image but the last, 65517 bytes of data each. */
+    private fun ArtworkReceiver.allButTheLastPart(): Int {
+        var left = ArtworkReceiver.MAX_IMAGE_BYTES + 1
+        while (left > 65_517) {
+            assertEquals(ArtworkReceiver.Result.None, message(bytes(8, 0) + ByteArray(65_517)))
+            left -= 65_517
+        }
+        return left
+    }
+
+    @Test
+    fun anImageOverTheLimitIsDiscardedNotAnError() {
+        // rc2 roles/artwork/v1.md: "A client MAY discard an image whose
+        // `total_size` exceeds a limit it chooses", and a client discarding
+        // image data "MUST still process announces and cancels and count each
+        // part's `data` bytes toward `total_size`".
+        val r = ArtworkReceiver()
+        assertEquals(ArtworkReceiver.Result.Discard(0), r.message(oversizedAnnounce))
+        val last = r.allButTheLastPart()
+        assertEquals(ArtworkReceiver.Result.None, r.message(bytes(8, 0) + ByteArray(last)))
+
+        // The transfer is over, so the next announce is not "while a transfer
+        // is in flight".
+        assertEquals(ArtworkReceiver.Result.Discard(0), r.message("080201020304050607080000000a"))
+        image(r.message("08000102030405060708090a"))
+    }
+
+    @Test
+    fun aDiscardedImageStillCountsItsParts() {
+        val r = ArtworkReceiver()
+        r.message(oversizedAnnounce)
+        val last = r.allButTheLastPart()
+        assertError(r.message(bytes(8, 0) + ByteArray(last + 1)))
+    }
+
+    @Test
+    fun aDiscardedImageIsStillInFlight() {
+        val r = ArtworkReceiver()
+        r.message(oversizedAnnounce)
+        assertError(r.message("080201020304050607080000000a"))
+        assertEquals(ArtworkReceiver.Result.Discard(0), r.message("0801"))
+        assertError(r.message(bytes(8, 0, 1)))
+    }
+
     // --- Reference transfers ---
 
     @Test
@@ -232,8 +281,9 @@ class ArtworkReceiverTest {
     }
 
     @Test
-    fun imageLargerThanTheCeilingIsAnError() {
+    fun imageLargerThanTheCeilingIsDiscardedWithoutAllocating() {
         // total_size 0xFFFFFFFF: a 14-byte announce must not allocate 4 GB.
-        assertError(ArtworkReceiver().message("08020000000000000000ffffffff"))
+        // The image is discarded, not a protocol error (rc2 roles/artwork/v1.md).
+        assertEquals(ArtworkReceiver.Result.Discard(0), ArtworkReceiver().message("08020000000000000000ffffffff"))
     }
 }

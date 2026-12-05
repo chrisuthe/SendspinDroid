@@ -41,11 +41,16 @@ class ArtworkReceiver {
 
     private var channel = -1
     private var timestampMicros = 0L
+    private var inFlight = false
+    private var totalSize = 0L
+    private var received = 0L
+
+    /** The image in flight, or null while one over [MAX_IMAGE_BYTES] is counted but not kept. */
     private var buffer: ByteArray? = null
-    private var received = 0
 
     /** Forget a transfer in flight. Its stream ended or the connection was replaced. */
     fun reset() {
+        inFlight = false
         buffer = null
     }
 
@@ -82,49 +87,52 @@ class ArtworkReceiver {
     fun accept(type: Int, body: ByteArray): Result {
         malformed(body)?.let { return Result.ProtocolError(it) }
         val messageChannel = type - SendSpinProtocol.BinaryType.ARTWORK_BASE
-        val inFlight = buffer
 
         return when (body[0].toInt()) {
             FLAG_CANCEL -> {
                 // "It discards the channel's pending image", which a transfer
                 // still in flight on that channel is.
-                if (messageChannel == channel) buffer = null
+                if (messageChannel == channel) reset()
                 Result.Discard(messageChannel)
             }
 
             FLAG_ANNOUNCE -> {
-                if (inFlight != null) {
+                if (inFlight) {
                     return Result.ProtocolError("artwork announce while a transfer is in flight")
                 }
                 val announcedMicros = readBigEndian(body, 1, 8)
-                val totalSize = readBigEndian(body, 9, 4)
-                if (totalSize > MAX_IMAGE_BYTES) {
-                    return Result.ProtocolError("artwork image of $totalSize bytes exceeds $MAX_IMAGE_BYTES")
-                }
+                val announcedSize = readBigEndian(body, 9, 4)
                 // "An announce with total_size 0 completes immediately, with no parts."
-                if (totalSize == 0L) return Result.Image(messageChannel, announcedMicros, ByteArray(0))
+                if (announcedSize == 0L) return Result.Image(messageChannel, announcedMicros, ByteArray(0))
                 channel = messageChannel
                 timestampMicros = announcedMicros
-                buffer = ByteArray(totalSize.toInt())
+                totalSize = announcedSize
                 received = 0
+                inFlight = true
+                // "A client MAY discard an image whose `total_size` exceeds a
+                // limit it chooses", and one doing so "MUST still process
+                // announces and cancels and count each part's `data` bytes
+                // toward `total_size`": the transfer runs, nothing is kept.
+                buffer = if (announcedSize > MAX_IMAGE_BYTES) null else ByteArray(announcedSize.toInt())
                 // "An announce discards that channel's pending image."
                 Result.Discard(messageChannel)
             }
 
             else -> {
-                if (inFlight == null) return Result.ProtocolError("artwork part with no transfer in flight")
+                if (!inFlight) return Result.ProtocolError("artwork part with no transfer in flight")
                 if (messageChannel != channel) {
                     return Result.ProtocolError("artwork part on channel $messageChannel during a transfer on channel $channel")
                 }
                 val dataSize = body.size - 1
-                if (dataSize > inFlight.size - received) {
+                if (dataSize > totalSize - received) {
                     return Result.ProtocolError("artwork part extends past total_size")
                 }
-                body.copyInto(inFlight, received, 1, body.size)
+                val image = buffer
+                image?.let { body.copyInto(it, received.toInt(), 1, body.size) }
                 received += dataSize
-                if (received < inFlight.size) return Result.None
-                buffer = null
-                Result.Image(channel, timestampMicros, inFlight)
+                if (received < totalSize) return Result.None
+                reset()
+                if (image == null) Result.None else Result.Image(channel, timestampMicros, image)
             }
         }
     }
@@ -155,11 +163,10 @@ class ArtworkReceiver {
         private const val ANNOUNCE_BODY_SIZE = 13
 
         /**
-         * Ceiling on one image.
+         * Ceiling on one image kept; a larger one is discarded.
          *
-         * The spec sets no cap, and `total_size` is a uint32 the buffer is
-         * allocated from, so without one a single 14-byte announce could ask a
-         * phone for 4 GB.
+         * `total_size` is a uint32 the buffer is allocated from, so without one
+         * a single 14-byte announce could ask a phone for 4 GB.
          */
         const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
     }
