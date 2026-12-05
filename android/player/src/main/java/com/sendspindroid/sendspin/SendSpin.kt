@@ -1119,6 +1119,15 @@ class SendSpin(
         leave(GoodbyeReason.USER_REQUEST, reconnect = false, onFlushed)
 
     /**
+     * Disconnect because the app is restarting: "the client is restarting and
+     * will reconnect. The server SHOULD auto-reconnect". The new process
+     * reconnects, not this one. [onFlushed] runs, on any thread, once the
+     * goodbye is out.
+     */
+    fun disconnectForRestart(onFlushed: () -> Unit = {}) =
+        leave(GoodbyeReason.RESTART, reconnect = false, onFlushed)
+
+    /**
      * The user removed the pairing record [pskId] from this device. If it is
      * the one that admitted this connection, the connection ends with
      * `unauthorized`: the server is no longer authorised for what this
