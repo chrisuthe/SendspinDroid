@@ -61,6 +61,25 @@ class ClientHelloFieldsTest {
         payload["supported_roles"]!!.jsonArray.map { it.jsonPrimitive.content }
 
     @Test
+    fun theNameAndDeviceInfoAreCutTo64BytesOfUtf8() {
+        // rc2 messaging.md, `client/hello`: `name` and each `device_info`
+        // string "MUST be at most 64 bytes in UTF-8".
+        val payload = Json.parseToJsonElement(
+            MessageBuilder.buildClientHello(
+                deviceName = "é".repeat(40),
+                bufferCapacity = 1_680_000,
+                manufacturer = "m".repeat(80),
+                supportedFormats = formats,
+                softwareVersion = "v".repeat(80),
+            )
+        ).jsonObject["payload"]!!.jsonObject
+        assertEquals("é".repeat(32), payload["name"]!!.jsonPrimitive.content)
+        val info = payload["device_info"]!!.jsonObject
+        assertEquals("m".repeat(64), info["manufacturer"]!!.jsonPrimitive.content)
+        assertEquals("v".repeat(64), info["software_version"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun theWholeMessageIsExactlyTheRc1Shape() {
         // Byte for byte, so a field added or renamed by accident fails here.
         // aiosendspin 10.0.0 parses this text with no legacy or noncompliance

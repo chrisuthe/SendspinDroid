@@ -88,7 +88,7 @@ object MessageBuilder {
         val message = buildJsonObject {
             put("type", SendSpinProtocol.MessageType.CLIENT_HELLO)
             put("payload", buildJsonObject {
-                put("name", deviceName)
+                put("name", deviceName.truncateUtf8(MAX_NAME_UTF8_BYTES))
                 put("supported_roles", buildJsonArray {
                     add(kotlinx.serialization.json.JsonPrimitive(SendSpinProtocol.Roles.PLAYER))
                     add(kotlinx.serialization.json.JsonPrimitive(SendSpinProtocol.Roles.CONTROLLER))
@@ -102,8 +102,8 @@ object MessageBuilder {
                 })
                 put("device_info", buildJsonObject {
                     put("product_name", "SendSpinDroid")
-                    put("manufacturer", manufacturer)
-                    put("software_version", softwareVersion)
+                    put("manufacturer", manufacturer.truncateUtf8(MAX_NAME_UTF8_BYTES))
+                    put("software_version", softwareVersion.truncateUtf8(MAX_NAME_UTF8_BYTES))
                 })
                 put("player@v1_support", buildJsonObject {
                     put("supported_formats", buildJsonArray {
