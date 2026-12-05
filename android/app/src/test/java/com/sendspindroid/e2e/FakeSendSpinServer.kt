@@ -55,18 +55,27 @@ class FakeSendSpinServer(
         const val DEFAULT_CODEC = "pcm"
     }
 
+    @Volatile
+    private var timeAnswered = false
+
     init {
-        // Every client/time is answered, as a server does, so the client's
-        // clock filter gets readings: a player's initial client/state waits
-        // for the first one (messaging.md, "Clock synchronization"). Answered
-        // off the client's send thread, as a reply arrives off the socket.
+        // The first client/time of each connection is answered, so the
+        // client's clock filter gets a reading: a player's initial
+        // client/state waits for one (messaging.md, "Clock synchronization").
+        // Only the first, so nothing else arrives behind a test's back.
+        // Answered off the client's send thread, as a reply arrives off the
+        // socket.
         transport.onClientJson = { json ->
             val msg = Json.parseToJsonElement(json).jsonObject
-            if (msg["type"]?.jsonPrimitive?.contentOrNull == "client/time") {
-                val sent = msg["payload"]?.jsonObject?.get("client_transmitted")
-                    ?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                if (sent != null) {
-                    kotlin.concurrent.thread(isDaemon = true) { sendTimeResponse(sent, sent + 1_000) }
+            when (msg["type"]?.jsonPrimitive?.contentOrNull) {
+                "client/hello" -> timeAnswered = false
+                "client/time" -> if (!timeAnswered) {
+                    val sent = msg["payload"]?.jsonObject?.get("client_transmitted")
+                        ?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    if (sent != null) {
+                        timeAnswered = true
+                        kotlin.concurrent.thread(isDaemon = true) { sendTimeResponse(sent, sent + 1_000) }
+                    }
                 }
             }
         }
@@ -92,6 +101,9 @@ class FakeSendSpinServer(
         transport.simulateConnected()
         sendServerHello()
         sendServerActivate(activities = listOf("playback"), activeRoles = activeRoles)
+        // A player's state follows the first clock reading; wait for it, so
+        // the test goes on from a connection that has settled.
+        transport.hasSentMessageContaining("client/state")
         handshakeCompleted = true
     }
 
