@@ -37,6 +37,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -1075,10 +1076,22 @@ abstract class SendSpinProtocolHandler(
     protected fun handleTextMessage(text: String) {
         Log.d(tag, "Received: ${text.take(500)}")
 
+        // "A message of type `0` whose body is not a valid UTF-8 JSON object
+        // with a `type` string and a `payload` object" is a protocol error:
+        // "the receiver MUST close the connection" (messaging.md).
+        val json = try {
+            Json.parseToJsonElement(text) as? JsonObject
+        } catch (e: Exception) {
+            null
+        }
+        val type = (json?.get("type") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val payload = json?.get("payload") as? JsonObject
+        if (type == null || payload == null) {
+            onProtocolFailure("JSON message is not an object with a type string and a payload object")
+            return
+        }
+
         try {
-            val json = Json.parseToJsonElement(text).jsonObject
-            val type = json["type"]?.jsonPrimitive?.contentOrNull ?: return
-            val payload = json["payload"]?.jsonObject
 
             // "The server MUST NOT send other Sendspin messages until it
             // sends the initial server/activate." The spec asks for no close
@@ -2267,6 +2280,14 @@ abstract class SendSpinProtocolHandler(
                     Log.w(tag, "Ignoring binary message ${decoded.type}: no activation accepted on this connection")
                 } else if (decoded.type - SendSpinProtocol.BinaryType.ARTWORK_BASE in 0..3) {
                     handleArtworkMessage(decoded.type, decoded.body)
+                } else if (decoded.type == SendSpinProtocol.BinaryType.AUDIO &&
+                    1 + decoded.body.size < SendSpinProtocol.AUDIO_HEADER_SIZE_BYTES
+                ) {
+                    // "An audio chunk shorter than 13 bytes is a protocol error:
+                    // the client MUST close the connection" (roles/player/v1.md).
+                    // One for an inactive role is discarded, as its type is
+                    // "assigned only to inactive roles".
+                    if (playerRoleActive) onProtocolFailure("audio chunk shorter than 13 bytes")
                 } else {
                     BinaryMessageParser.parse(decoded.type, decoded.body)
                         ?.let { dispatchBinaryMessage(it) }

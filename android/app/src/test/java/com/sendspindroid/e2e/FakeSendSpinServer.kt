@@ -255,6 +255,7 @@ class FakeSendSpinServer(
     fun sendStreamEnd() {
         val msg = buildJsonObject {
             put("type", "stream/end")
+            put("payload", buildJsonObject {})
         }
         transport.simulateTextMessage(msg.toString())
     }

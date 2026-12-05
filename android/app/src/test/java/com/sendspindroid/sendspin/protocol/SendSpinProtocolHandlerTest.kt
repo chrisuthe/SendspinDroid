@@ -169,6 +169,52 @@ class SendSpinProtocolHandlerTest {
     }
 
     @Test
+    fun `a json message of the wrong shape closes the connection`() {
+        // rc2 messaging.md, "Binary messages": a protocol error, so "the
+        // receiver MUST close the connection", for "a message of type `0`
+        // whose body is not a valid UTF-8 JSON object with a `type` string
+        // and a `payload` object".
+        val malformed = listOf(
+            "not json",
+            "[]",
+            "{\"payload\":{}}",
+            "{\"type\":5,\"payload\":{}}",
+            "{\"type\":\"server/state\"}",
+            "{\"type\":\"server/state\",\"payload\":[]}",
+        )
+        for (text in malformed) {
+            handler.protocolFailures.clear()
+            handler.handleTextMessageForTest(text)
+            assertEquals("closes on: $text", 1, handler.protocolFailures.size)
+        }
+    }
+
+    @Test
+    fun `a json message of an unknown type is ignored`() {
+        handler.handleTextMessageForTest("{\"type\":\"server/future\",\"payload\":{}}")
+        assertTrue(handler.protocolFailures.isEmpty())
+    }
+
+    @Test
+    fun `an audio chunk shorter than 13 bytes closes the connection`() {
+        // rc2 roles/player/v1.md: "An audio chunk shorter than 13 bytes is a
+        // protocol error: the client MUST close the connection."
+        handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
+        handler.handleBinaryMessageForTest(audioFrame(1_000L).copyOf(12))
+        assertEquals(1, handler.protocolFailures.size)
+        assertTrue(handler.audioChunks.isEmpty())
+    }
+
+    @Test
+    fun `a short audio chunk while the player role is inactive is discarded`() {
+        // rc2 messaging.md: clients "MUST discard binary messages whose type
+        // is assigned only to inactive roles".
+        activateRoles("\"controller@v1\"")
+        handler.handleBinaryMessageForTest(audioFrame(1_000L).copyOf(12))
+        assertTrue(handler.protocolFailures.isEmpty())
+    }
+
+    @Test
     fun `losing and regaining the player role is reported`() {
         handler.playerRoleChanges.clear()  // the activation in setUp added it
         activateRoles("\"controller@v1\"")

@@ -97,7 +97,7 @@ class PairAbortTest {
         val handler = handler(matched = PskCategory.PAIRING)
         handler.handleTextMessageForTest(pairingActivation)
         handler.scope.runCurrent()
-        handler.handleTextMessageForTest("""{"type":"server/pair-finalize"}""")
+        handler.handleTextMessageForTest("""{"type":"server/pair-finalize","payload":{}}""")
         handler.scope.runCurrent()
         handler.clearEvents()
 

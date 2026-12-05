@@ -33,7 +33,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ServerUnpairTest {
 
-    private val unpair = """{"type":"server/unpair"}"""
+    private val unpair = """{"type":"server/unpair","payload":{}}"""
 
     // ========== Paired session: record removed ==========
 

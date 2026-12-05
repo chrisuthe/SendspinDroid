@@ -157,7 +157,13 @@ class NoiseWireCodec(
      * an opaque binary frame.
      */
     private fun asMessage(type: Int, body: ByteArray): Decoded = when (type) {
-        SendSpinProtocol.BinaryType.JSON -> Decoded.Json(body.decodeToString())
+        // "A message of type `0` whose body is not a valid UTF-8 JSON object
+        // [...]" is a protocol error; the JSON shape is checked by the dispatcher.
+        SendSpinProtocol.BinaryType.JSON -> try {
+            Decoded.Json(body.decodeToString(throwOnInvalidSequence = true))
+        } catch (e: CharacterCodingException) {
+            Decoded.ProtocolError("JSON message is not valid UTF-8")
+        }
         else -> Decoded.Typed(type, body)
     }
 

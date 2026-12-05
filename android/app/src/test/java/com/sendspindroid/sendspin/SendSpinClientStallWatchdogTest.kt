@@ -35,7 +35,7 @@ class SendSpinStallWatchdogTest : E2ETestBase() {
         fakeTransport.simulateConnected()
         silentFor(10_000)
 
-        fakeTransport.simulateRawTextFrame("""{"type":"server/init"}""")
+        fakeTransport.simulateRawTextFrame("""{"type":"server/init","payload":{}}""")
 
         assertTrue(client.getLastByteReceivedAgoMs() in 0L until 5_000L)
     }
