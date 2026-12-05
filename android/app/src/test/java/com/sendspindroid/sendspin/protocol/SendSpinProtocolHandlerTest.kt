@@ -337,7 +337,7 @@ class SendSpinProtocolHandlerTest {
     fun `default sync state is error before any sync measurement`() {
         // Per spec: a client that has not yet synchronized to the server
         // timeline must report state="error", not "synchronized".
-        val fresh = TestProtocolHandler()
+        val fresh = TestProtocolHandler(clockReading = false)
         assertEquals("error", fresh.exposedSyncState())
     }
 
@@ -446,26 +446,85 @@ class SendSpinProtocolHandlerTest {
     }
 
     @Test
-    fun `available stays true when sync is lost after first convergence`() {
+    fun `available is true whatever the clock, unless an external source holds the output`() {
+        // rc2 messaging.md: `false` - "the client is in use by an external
+        // system and will not yield to Sendspin on request". A clock that has
+        // not converged is not that, and a server takes `false` as a takeover.
         val filter = handler.exposedTimeFilter()
-        assertFalse("Not available before the filter converges", handler.exposedIsAvailable())
+        assertTrue("Available before any measurement", handler.exposedIsAvailable())
 
         for (i in 1..30) {
             filter.addMeasurement(10_000L, 3000L, i * 1_000_000L)
         }
         handler.evaluateAndPublishSyncStateForTest()
-        assertTrue(handler.exposedIsAvailable())
-
-        // "available: false" ends our streams, so losing sync mid-stream must
-        // mute locally instead of reporting it.
         filter.reset()
         handler.evaluateAndPublishSyncStateForTest()
         assertEquals("error", handler.exposedSyncState())
         assertTrue("Sync loss must not report unavailable", handler.exposedIsAvailable())
 
-        // A new connection starts from scratch.
         handler.resetSyncStateTrackingForTest()
+        assertTrue(handler.exposedIsAvailable())
+
+        handler.setExternalSource(true)
         assertFalse(handler.exposedIsAvailable())
+    }
+
+    @Test
+    fun `initial client_state waits for the first clock measurement while the player role is active`() {
+        // rc2 messaging.md, "Clock synchronization": "A client whose `player`
+        // or `source` role is active MUST NOT send its initial `client/state`
+        // until its time filter's `count` is at least 1."
+        val fresh = TestProtocolHandler(clockReading = false)
+        fresh.setHandshakeCompleteForTest()
+        fresh.handleTextMessageForTest(
+            """{"type":"server/activate","payload":{"activities":["playback"],"active_roles":["player@v1"]}}"""
+        )
+        fresh.setVolume(0.4)
+        assertTrue(
+            "no client/state before the first measurement",
+            fresh.sentMessages.none { it.contains("client/state") },
+        )
+
+        fresh.exposedTimeFilter().addMeasurement(10_000L, 3000L, 1_000_000L)
+        fresh.evaluateAndPublishSyncStateForTest()
+
+        val states = fresh.sentMessages.filter { it.contains("client/state") }
+        assertEquals(1, states.size)
+        assertTrue(states[0].contains("\"available\":true"))
+        assertTrue("carries the state set while it waited", states[0].contains("\"volume\":40"))
+    }
+
+    @Test
+    fun `initial client_state is sent at activation when the player role is not active`() {
+        val fresh = TestProtocolHandler(clockReading = false)
+        fresh.setHandshakeCompleteForTest()
+        fresh.handleTextMessageForTest(
+            """{"type":"server/activate","payload":{"activities":[],"active_roles":["controller@v1"]}}"""
+        )
+        assertEquals(1, fresh.sentMessages.count { it.contains("client/state") })
+    }
+
+    @Test
+    fun `a new connection waits for the first measurement again`() {
+        val fresh = TestProtocolHandler(clockReading = false)
+        fresh.setHandshakeCompleteForTest()
+        val activate =
+            """{"type":"server/activate","payload":{"activities":["playback"],"active_roles":["player@v1"]}}"""
+        fresh.handleTextMessageForTest(activate)
+        fresh.exposedTimeFilter().addMeasurement(10_000L, 3000L, 1_000_000L)
+        fresh.evaluateAndPublishSyncStateForTest()
+
+        fresh.resetConnectionStateForTest()
+        fresh.exposedTimeFilter().reset()
+        fresh.installEncryptedChannel(PlaintextCrypto)
+        fresh.setHandshakeCompleteForTest()
+        fresh.sentMessages.clear()
+        fresh.handleTextMessageForTest(activate)
+        assertTrue(fresh.sentMessages.none { it.contains("client/state") })
+
+        fresh.exposedTimeFilter().addMeasurement(10_000L, 3000L, 2_000_000L)
+        fresh.evaluateAndPublishSyncStateForTest()
+        assertEquals(1, fresh.sentMessages.count { it.contains("client/state") })
     }
 
     @Test
@@ -692,13 +751,17 @@ class TestProtocolHandler(
     // sendBinaryFrame by the time the call that triggered it returns. A
     // StandardTestDispatcher holds it until the test runs the scheduler.
     private val testDispatcher: TestDispatcher = UnconfinedTestDispatcher(),
+    // One clock reading, as time sync gives a connected client: a player's
+    // initial client/state waits for the first (messaging.md, "Clock
+    // synchronization"). False for a client whose clock has none yet.
+    clockReading: Boolean = true,
 ) : SendSpinProtocolHandler("TestHandler") {
 
     private val testScope = CoroutineScope(testDispatcher)
 
     /** Virtual time for whatever the handler has scheduled with `delay`. */
     val testScheduler get() = testDispatcher.scheduler
-    private val timeFilter = SendspinTimeFilter()
+    private val timeFilter = SendspinTimeFilter().apply { if (clockReading) addMeasurement(0L, 1_000L, 1L) }
     val filter: SendspinTimeFilter get() = timeFilter
     val sentMessages = mutableListOf<String>()
     val metadataUpdates = mutableListOf<TrackMetadata>()

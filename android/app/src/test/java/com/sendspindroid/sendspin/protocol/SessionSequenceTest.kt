@@ -90,7 +90,7 @@ class SessionSequenceTest {
         handler.handleTextMessageForTest(activate(""))
 
         assertEquals(
-            """{"type":"client/state","payload":{"available":false}}""",
+            """{"type":"client/state","payload":{"available":true}}""",
             handler.sentMessages.last(),
         )
     }

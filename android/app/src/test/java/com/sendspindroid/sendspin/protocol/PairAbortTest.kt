@@ -249,7 +249,10 @@ open class AbortTestHandler(
     val sent = mutableListOf<String>()
     val events = mutableListOf<String>()
 
-    private val timeFilter = SendspinTimeFilter()
+    // One clock reading, as time sync gives a connected client: a player's
+    // initial client/state waits for the first (messaging.md, "Clock
+    // synchronization").
+    private val timeFilter = SendspinTimeFilter().apply { addMeasurement(0L, 1_000L, 1L) }
     private val store = FakeTrustStore()
 
     fun setHandshakeCompleteForTest() { handshakeComplete = true }

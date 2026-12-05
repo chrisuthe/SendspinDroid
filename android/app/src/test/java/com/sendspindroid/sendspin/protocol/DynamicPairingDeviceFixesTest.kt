@@ -190,7 +190,10 @@ class DeviceFixTestHandler : SendSpinProtocolHandler("DeviceFixTest") {
     val scope = CoroutineScope(UnconfinedTestDispatcher())
     val sent = mutableListOf<String>()
 
-    private val timeFilter = SendspinTimeFilter()
+    // One clock reading, as time sync gives a connected client: a player's
+    // initial client/state waits for the first (messaging.md, "Clock
+    // synchronization").
+    private val timeFilter = SendspinTimeFilter().apply { addMeasurement(0L, 1_000L, 1L) }
     private val counterStore = InMemoryPairingCounterStore()
     private val store = RecordingTrustStore()
     private val handshakeHash = ByteArray(32) { 7 }

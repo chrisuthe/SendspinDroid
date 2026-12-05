@@ -55,6 +55,23 @@ class FakeSendSpinServer(
         const val DEFAULT_CODEC = "pcm"
     }
 
+    init {
+        // Every client/time is answered, as a server does, so the client's
+        // clock filter gets readings: a player's initial client/state waits
+        // for the first one (messaging.md, "Clock synchronization"). Answered
+        // off the client's send thread, as a reply arrives off the socket.
+        transport.onClientJson = { json ->
+            val msg = Json.parseToJsonElement(json).jsonObject
+            if (msg["type"]?.jsonPrimitive?.contentOrNull == "client/time") {
+                val sent = msg["payload"]?.jsonObject?.get("client_transmitted")
+                    ?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                if (sent != null) {
+                    kotlin.concurrent.thread(isDaemon = true) { sendTimeResponse(sent, sent + 1_000) }
+                }
+            }
+        }
+    }
+
     /** Track whether handshake was completed. */
     var handshakeCompleted = false
         private set
@@ -298,8 +315,9 @@ class FakeSendSpinServer(
         val msg = buildJsonObject {
             put("type", "server/time")
             put("payload", buildJsonObject {
-                put("client_time", clientTimestamp)
-                put("server_time", serverTimestamp)
+                put("client_transmitted", clientTimestamp)
+                put("server_received", serverTimestamp)
+                put("server_transmitted", serverTimestamp)
             })
         }
         transport.simulateTextMessage(msg.toString())

@@ -26,7 +26,7 @@ class TimeSyncWireStampTest {
 
     @Before
     fun setUp() {
-        handler = TestProtocolHandler()
+        handler = TestProtocolHandler(clockReading = false)
         handler.setHandshakeCompleteForTest()
         handler.handleTextMessageForTest(activate)
         handler.startTimeSyncForTest()

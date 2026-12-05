@@ -71,7 +71,8 @@ Bytes 13+:   Encoded audio frame
 
 ### Client State (`client/state`)
 Reports client state to server:
-- `available`: boolean, true once the clock is synchronized
+- `available`: boolean, false only while another app holds the output; a
+  player sends its first `client/state` once the clock has one reading
 - `player` (while the player role is active): `volume` 0-100, `muted`,
   `output_delay_ms`, `required_lead_time_ms`, `min_buffer_ms`,
   `supported_commands`, and `format` when a codec preference overrides the

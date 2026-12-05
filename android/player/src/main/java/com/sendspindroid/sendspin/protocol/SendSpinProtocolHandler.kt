@@ -417,31 +417,27 @@ abstract class SendSpinProtocolHandler(
     /**
      * Whether this client can currently participate in playback.
      *
-     * Two conditions, and they mean different things:
-     *
-     * - The time filter must have converged. "A player MUST NOT report
-     *   `available: true` until its time filter has converged enough to begin
-     *   scheduling playback." Reporting availability early invites the server to
-     *   schedule audio against a clock estimate we do not trust yet.
-     * - The output must not be held by an external system. That is the ONLY
-     *   other meaning `available: false` carries since the spec replaced the old
-     *   `state` string (#115) - it is not a way to signal a sync problem.
-     *
-     * Note the asymmetry with the old tri-state: there is no longer any way to
-     * tell the server "I am here but unhealthy". A client that loses sync mid
-     * stream stays `available: true` and mutes its own output; going
-     * `available: false` would make the server move us to a solo group and
-     * require an explicit `switch` to get back, which is much more disruptive
-     * than a brief mute.
+     * `false` means one thing only (messaging.md, `client/state`): "the
+     * client is in use by an external system and will not yield to Sendspin
+     * on request". A server treats it as a takeover, "including in its
+     * initial `client/state`": the client is moved to a solo group and its
+     * streams end. So a clock that is not synchronized yet is not reported
+     * here; the initial state waits for the clock instead
+     * ([initialStateSent]), and a client that loses sync mid stream mutes
+     * its own output.
      */
-    protected fun isAvailable(): Boolean {
-        if (externalSourceActive) return false
-        // Convergence gates only the FIRST `available: true`. Once reached it
-        // is latched for the connection: the server ends our streams the
-        // moment we report false, so a filter that wobbles when a stream
-        // starts must not take us out of the playback it just joined.
-        return hasEverConverged || getTimeFilter().isConverged
-    }
+    protected fun isAvailable(): Boolean = !externalSourceActive
+
+    /**
+     * Whether this connection's initial `client/state` has been sent.
+     *
+     * "A client whose `player` or `source` role is active MUST NOT send its
+     * initial `client/state` until its time filter's `count` is at least 1"
+     * (messaging.md, "Clock synchronization"). Until then every state update
+     * is held, and the first measurement sends it.
+     */
+    @Volatile
+    private var initialStateSent = false
 
     /**
      * Whether this client admits a server holding no pairing record.
@@ -479,6 +475,12 @@ abstract class SendSpinProtocolHandler(
             // the one gate for all of them; accepting the activation sends the
             // first, with whatever changed in the meantime.
             if (!activationSeen) return@sendProtocolMessageBuiltOnSend null
+            if (!initialStateSent) {
+                if (playerRoleActive && getTimeFilter().measurementCountValue < 1) {
+                    return@sendProtocolMessageBuiltOnSend null
+                }
+                initialStateSent = true
+            }
 
             // The spec's output_delay_ms, NOT our signed staticDelayMs: the
             // latter is the user's or a server's sync offset, which the server
@@ -618,6 +620,9 @@ abstract class SendSpinProtocolHandler(
      * Safe to call from any thread.
      */
     fun evaluateAndPublishSyncState() {
+        // Runs for each measurement: the first one releases a held initial state.
+        if (!initialStateSent) sendPlayerStateUpdate()
+
         val muteChange: Boolean? = synchronized(syncStateLock) {
             // While an external source owns the output, synchronized/error
             // reporting (and its mute side effects) is suspended.
@@ -880,6 +885,7 @@ abstract class SendSpinProtocolHandler(
         unpairHandled = false
 
         activationSeen = false
+        initialStateSent = false
         activeRoles = emptyList()
         activities = emptySet()
         advertisedFormats = emptyList()

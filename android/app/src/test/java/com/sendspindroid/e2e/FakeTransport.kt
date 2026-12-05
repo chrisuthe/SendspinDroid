@@ -32,6 +32,10 @@ class FakeTransport : SendSpinTransport {
     /** Every JSON message the client sent: cleartext handshake frames and type-0 binary frames. */
     val sentTextMessages = CopyOnWriteArrayList<String>()
 
+    /** Called with each JSON message the client sends, after it is recorded. */
+    @Volatile
+    var onClientJson: ((String) -> Unit)? = null
+
     /** Binary frames the client sent that are not JSON messages. */
     val sentBinaryMessages = CopyOnWriteArrayList<ByteArray>()
 
@@ -65,6 +69,7 @@ class FakeTransport : SendSpinTransport {
         if (_state != TransportState.Connected) return false
         val json = bytes.jsonFrameText()
         if (json != null) sentTextMessages.add(json) else sentBinaryMessages.add(bytes)
+        if (json != null) onClientJson?.invoke(json)
         return true
     }
 
