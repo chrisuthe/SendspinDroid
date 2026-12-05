@@ -63,7 +63,7 @@ class PairingCrossTerminationTest {
 
         // A late server/pair-finalize for the stale PSK attempt must not
         // persist a record the server never actually stored for THIS attempt.
-        handler.handleTextMessageForTest("""{"type":"server/pair-finalize"}""")
+        handler.handleTextMessageForTest("""{"type":"server/pair-finalize","payload":{}}""")
         handler.scope.runCurrent()
 
         assertEquals(

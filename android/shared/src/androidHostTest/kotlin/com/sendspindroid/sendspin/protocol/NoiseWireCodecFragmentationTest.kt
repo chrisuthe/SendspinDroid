@@ -43,6 +43,16 @@ class NoiseWireCodecFragmentationTest {
     }
 
     @Test
+    fun aJsonMessageThatIsNotValidUtf8IsAProtocolError() {
+        // rc2 messaging.md: "So is a message of type `0` whose body is not a
+        // valid UTF-8 JSON object with a `type` string and a `payload` object."
+        val codec = plaintextCodec()
+        val frame = byteArrayOf(0) + "{\"type\":\"x\",\"payload\":{\"a\":\"".encodeToByteArray() +
+            byteArrayOf(0xC3.toByte(), 0x28) + "\"}}".encodeToByteArray()
+        assertTrue(codec.decode(frame) is NoiseWireCodec.Decoded.ProtocolError)
+    }
+
+    @Test
     fun aFragmentedAudioMessageIsReassembledAsTyped() {
         val codec = plaintextCodec()
         val payload = ByteArray(200_000) { (it % 251).toByte() }

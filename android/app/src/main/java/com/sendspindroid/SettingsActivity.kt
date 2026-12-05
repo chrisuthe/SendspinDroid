@@ -126,7 +126,9 @@ class SettingsActivity : AppCompatActivity() {
                 return@addListener
             }
             val command = SessionCommand(PlaybackService.COMMAND_EXIT, Bundle.EMPTY)
-            val result = controller.sendCustomCommand(command, Bundle.EMPTY)
+            // The server is told we will be back, so it reconnects.
+            val args = Bundle().apply { putBoolean(PlaybackService.ARG_RESTART, true) }
+            val result = controller.sendCustomCommand(command, args)
             result.addListener({
                 controller.release()
                 if (cont.isActive) cont.resume(Unit)

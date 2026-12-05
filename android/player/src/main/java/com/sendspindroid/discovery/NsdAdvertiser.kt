@@ -5,6 +5,8 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.util.Log
+import com.sendspindroid.sendspin.protocol.message.MAX_NAME_UTF8_BYTES
+import com.sendspindroid.sendspin.protocol.message.truncateUtf8
 
 /**
  * Announces this client on mDNS so servers can connect to it
@@ -46,15 +48,13 @@ class NsdAdvertiser(
                 serviceType = SERVICE_TYPE
                 setPort(port)
                 setAttribute(TXT_PATH, path)
-                setAttribute(TXT_NAME, name)
+                // "SHOULD match the `name` the client sends in `client/hello`",
+                // which is cut to 64 bytes there.
+                setAttribute(TXT_NAME, name.truncateUtf8(MAX_NAME_UTF8_BYTES))
             }
 
         /** [name] cut to what fits in a DNS label, on a character boundary. */
-        internal fun instanceName(name: String): String {
-            var end = name.length
-            while (name.substring(0, end).toByteArray(Charsets.UTF_8).size > MAX_LABEL_BYTES) end--
-            return name.substring(0, end)
-        }
+        internal fun instanceName(name: String): String = name.truncateUtf8(MAX_LABEL_BYTES)
     }
 
     private var registration: NsdManager.RegistrationListener? = null

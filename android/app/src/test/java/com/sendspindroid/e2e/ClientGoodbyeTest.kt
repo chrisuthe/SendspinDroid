@@ -37,6 +37,22 @@ class ClientGoodbyeTest : E2ETestBase() {
     }
 
     @Test
+    fun `leaving to restart the app says restart and does not reconnect from here`() {
+        // rc2 messaging.md, `client/goodbye`: `'restart'` - "the client is
+        // restarting and will reconnect. The server SHOULD auto-reconnect".
+        // `'user_request'` tells it not to.
+        connectAndHandshake()
+        var flushed = false
+
+        client.disconnectForRestart { flushed = true }
+        fakeTransport.finishFlush()
+
+        assertGoodbye("restart")
+        assertTrue(flushed)
+        io.mockk.verify(exactly = 1) { mockCallback.onDisconnected(false) }
+    }
+
+    @Test
     fun `a user disconnect reports the goodbye flushed only once the transport has`() {
         connectAndHandshake()
         var flushed = false

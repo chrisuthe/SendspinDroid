@@ -37,6 +37,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -417,31 +418,27 @@ abstract class SendSpinProtocolHandler(
     /**
      * Whether this client can currently participate in playback.
      *
-     * Two conditions, and they mean different things:
-     *
-     * - The time filter must have converged. "A player MUST NOT report
-     *   `available: true` until its time filter has converged enough to begin
-     *   scheduling playback." Reporting availability early invites the server to
-     *   schedule audio against a clock estimate we do not trust yet.
-     * - The output must not be held by an external system. That is the ONLY
-     *   other meaning `available: false` carries since the spec replaced the old
-     *   `state` string (#115) - it is not a way to signal a sync problem.
-     *
-     * Note the asymmetry with the old tri-state: there is no longer any way to
-     * tell the server "I am here but unhealthy". A client that loses sync mid
-     * stream stays `available: true` and mutes its own output; going
-     * `available: false` would make the server move us to a solo group and
-     * require an explicit `switch` to get back, which is much more disruptive
-     * than a brief mute.
+     * `false` means one thing only (messaging.md, `client/state`): "the
+     * client is in use by an external system and will not yield to Sendspin
+     * on request". A server treats it as a takeover, "including in its
+     * initial `client/state`": the client is moved to a solo group and its
+     * streams end. So a clock that is not synchronized yet is not reported
+     * here; the initial state waits for the clock instead
+     * ([initialStateSent]), and a client that loses sync mid stream mutes
+     * its own output.
      */
-    protected fun isAvailable(): Boolean {
-        if (externalSourceActive) return false
-        // Convergence gates only the FIRST `available: true`. Once reached it
-        // is latched for the connection: the server ends our streams the
-        // moment we report false, so a filter that wobbles when a stream
-        // starts must not take us out of the playback it just joined.
-        return hasEverConverged || getTimeFilter().isConverged
-    }
+    protected fun isAvailable(): Boolean = !externalSourceActive
+
+    /**
+     * Whether this connection's initial `client/state` has been sent.
+     *
+     * "A client whose `player` or `source` role is active MUST NOT send its
+     * initial `client/state` until its time filter's `count` is at least 1"
+     * (messaging.md, "Clock synchronization"). Until then every state update
+     * is held, and the first measurement sends it.
+     */
+    @Volatile
+    private var initialStateSent = false
 
     /**
      * Whether this client admits a server holding no pairing record.
@@ -479,6 +476,12 @@ abstract class SendSpinProtocolHandler(
             // the one gate for all of them; accepting the activation sends the
             // first, with whatever changed in the meantime.
             if (!activationSeen) return@sendProtocolMessageBuiltOnSend null
+            if (!initialStateSent) {
+                if (playerRoleActive && getTimeFilter().measurementCountValue < 1) {
+                    return@sendProtocolMessageBuiltOnSend null
+                }
+                initialStateSent = true
+            }
 
             // The spec's output_delay_ms, NOT our signed staticDelayMs: the
             // latter is the user's or a server's sync offset, which the server
@@ -491,9 +494,21 @@ abstract class SendSpinProtocolHandler(
                 playerRoleActive = activeRoles.contains(ROLE_PLAYER_V1),
                 format = preferredFormat,
                 artworkRoleActive = activeRoles.contains(SendSpinProtocol.Roles.ARTWORK),
+                offerSetOutputDelay = offersSetOutputDelay(),
             )
         }
     }
+
+    /**
+     * Whether `set_output_delay` is listed in the player's `supported_commands`.
+     *
+     * "A client that holds a pairing record MUST NOT list `'set_output_delay'`
+     * on an unpaired session. A client that holds none MAY list it there, until
+     * it is paired" (roles/player/v1.md, "Output delay"). A paired session is
+     * one keyed by a long-term PSK.
+     */
+    private fun offersSetOutputDelay(): Boolean =
+        matchedPskCategory() == PskCategory.LONG_TERM || trustStore()?.listRecords().isNullOrEmpty()
 
     private fun requiredLeadTimeMs(): Int = syncOffsetLeadMs() + if (outputStarted) {
         SendSpinProtocol.PlayerTiming.REQUIRED_LEAD_TIME_WARM_MS
@@ -618,6 +633,9 @@ abstract class SendSpinProtocolHandler(
      * Safe to call from any thread.
      */
     fun evaluateAndPublishSyncState() {
+        // Runs for each measurement: the first one releases a held initial state.
+        if (!initialStateSent) sendPlayerStateUpdate()
+
         val muteChange: Boolean? = synchronized(syncStateLock) {
             // While an external source owns the output, synchronized/error
             // reporting (and its mute side effects) is suspended.
@@ -880,6 +898,7 @@ abstract class SendSpinProtocolHandler(
         unpairHandled = false
 
         activationSeen = false
+        initialStateSent = false
         activeRoles = emptyList()
         activities = emptySet()
         advertisedFormats = emptyList()
@@ -1069,10 +1088,22 @@ abstract class SendSpinProtocolHandler(
     protected fun handleTextMessage(text: String) {
         Log.d(tag, "Received: ${text.take(500)}")
 
+        // "A message of type `0` whose body is not a valid UTF-8 JSON object
+        // with a `type` string and a `payload` object" is a protocol error:
+        // "the receiver MUST close the connection" (messaging.md).
+        val json = try {
+            Json.parseToJsonElement(text) as? JsonObject
+        } catch (e: Exception) {
+            null
+        }
+        val type = (json?.get("type") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val payload = json?.get("payload") as? JsonObject
+        if (type == null || payload == null) {
+            onProtocolFailure("JSON message is not an object with a type string and a payload object")
+            return
+        }
+
         try {
-            val json = Json.parseToJsonElement(text).jsonObject
-            val type = json["type"]?.jsonPrimitive?.contentOrNull ?: return
-            val payload = json["payload"]?.jsonObject
 
             // "The server MUST NOT send other Sendspin messages until it
             // sends the initial server/activate." The spec asks for no close
@@ -1137,6 +1168,14 @@ abstract class SendSpinProtocolHandler(
     private fun applicationMessagesAllowed(): Boolean = activationSeen && isOwnersConnection()
 
     private fun roleActive(role: String): Boolean = role in activeRoles
+
+    /**
+     * Whether the player's stream and audio are taken. The role must be
+     * active, and "On a connection without `'playback'`, the client [...]
+     * discard[s] player audio" (messaging.md, `stream/start`).
+     */
+    private fun playerAudioAccepted(): Boolean =
+        roleActive(ROLE_PLAYER_V1) && Activity.PLAYBACK in activities
 
     protected open fun handleServerHello(payload: JsonObject?) {
         val serverName = MessageParser.parseServerHello(payload, "Unknown")
@@ -1277,6 +1316,9 @@ abstract class SendSpinProtocolHandler(
                 Log.i(tag, "server/activate accepted: activities=${activate.activities} " +
                     "roles=${outcome.activeRoles}")
                 if (removedRoles.isNotEmpty()) discardRemovedRoles(removedRoles)
+                // The server owes a stream/end before it drops 'playback', as
+                // before it removes the role; this acts only when none arrived.
+                if (Activity.PLAYBACK !in activities && _streamActive) endPlayerStream()
                 if (wasPlayer != playerRoleActive) onPlayerRoleChanged(playerRoleActive)
                 onAdmissionStateChanged(
                     AdmissionState.from(activate.activities, outcome.activeRoles)
@@ -2078,6 +2120,12 @@ abstract class SendSpinProtocolHandler(
                 sendPlayerStateUpdate()
             }
             is ServerCommandResult.SetOutputDelay -> {
+                // "commands absent from the client's current
+                // `supported_commands` are ignored by the client"
+                if (!offersSetOutputDelay()) {
+                    Log.w(tag, "Ignoring set_output_delay: not offered on this session")
+                    return
+                }
                 Log.i(tag, "Server command: set output delay to ${result.delayMs}ms")
                 // This is NOT a sync-offset correction, which is how it used to
                 // be applied. roles/player/v1.md defines it as delay BEYOND the
@@ -2112,12 +2160,17 @@ abstract class SendSpinProtocolHandler(
             ?.takeIf { roleActive(SendSpinProtocol.Roles.ARTWORK) }
             ?.let { handleArtworkStreamStart(it) }
 
-        val config = MessageParser.parseStreamStart(payload)
-        if (config == null) return
-        if (!roleActive(ROLE_PLAYER_V1)) {
-            Log.w(tag, "Ignoring stream/start for the player: the role is not active")
+        if (payload?.get("player") == null) return
+        // Checked before the object is parsed: "On a connection without
+        // `'playback'`, the client MUST ignore the `player` and `visualizer`
+        // objects in `stream/start`, leaving their values unvalidated".
+        if (!playerAudioAccepted()) {
+            Log.w(tag, "Ignoring stream/start for the player: role active=${roleActive(ROLE_PLAYER_V1)}, " +
+                "activities=$activities")
             return
         }
+        val config = MessageParser.parseStreamStart(payload)
+        if (config == null) return
 
         val formatChanged = _streamActive && config != _currentStreamConfig
         if (_streamActive) {
@@ -2261,6 +2314,15 @@ abstract class SendSpinProtocolHandler(
                     Log.w(tag, "Ignoring binary message ${decoded.type}: no activation accepted on this connection")
                 } else if (decoded.type - SendSpinProtocol.BinaryType.ARTWORK_BASE in 0..3) {
                     handleArtworkMessage(decoded.type, decoded.body)
+                } else if (decoded.type == SendSpinProtocol.BinaryType.AUDIO &&
+                    1 + decoded.body.size < SendSpinProtocol.AUDIO_HEADER_SIZE_BYTES
+                ) {
+                    // "An audio chunk shorter than 13 bytes is a protocol error:
+                    // the client MUST close the connection" (roles/player/v1.md).
+                    // One for an inactive role is discarded, as its type is
+                    // "assigned only to inactive roles", and so is one on a
+                    // connection without 'playback'.
+                    if (playerAudioAccepted()) onProtocolFailure("audio chunk shorter than 13 bytes")
                 } else {
                     BinaryMessageParser.parse(decoded.type, decoded.body)
                         ?.let { dispatchBinaryMessage(it) }
@@ -2281,6 +2343,7 @@ abstract class SendSpinProtocolHandler(
     private fun dispatchBinaryMessage(message: BinaryMessageParser.BinaryMessage) {
         when (message) {
             is BinaryMessageParser.BinaryMessage.Audio -> {
+                if (!playerAudioAccepted()) return
                 // Spec: binary messages should be rejected if there is no
                 // active stream (e.g. chunks in flight after stream/end).
                 if (!_streamActive) {

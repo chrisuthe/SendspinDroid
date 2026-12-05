@@ -55,6 +55,32 @@ class FakeSendSpinServer(
         const val DEFAULT_CODEC = "pcm"
     }
 
+    @Volatile
+    private var timeAnswered = false
+
+    init {
+        // The first client/time of each connection is answered, so the
+        // client's clock filter gets a reading: a player's initial
+        // client/state waits for one (messaging.md, "Clock synchronization").
+        // Only the first, so nothing else arrives behind a test's back.
+        // Answered off the client's send thread, as a reply arrives off the
+        // socket.
+        transport.onClientJson = { json ->
+            val msg = Json.parseToJsonElement(json).jsonObject
+            when (msg["type"]?.jsonPrimitive?.contentOrNull) {
+                "client/hello" -> timeAnswered = false
+                "client/time" -> if (!timeAnswered) {
+                    val sent = msg["payload"]?.jsonObject?.get("client_transmitted")
+                        ?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    if (sent != null) {
+                        timeAnswered = true
+                        kotlin.concurrent.thread(isDaemon = true) { sendTimeResponse(sent, sent + 1_000) }
+                    }
+                }
+            }
+        }
+    }
+
     /** Track whether handshake was completed. */
     var handshakeCompleted = false
         private set
@@ -75,6 +101,11 @@ class FakeSendSpinServer(
         transport.simulateConnected()
         sendServerHello()
         sendServerActivate(activities = listOf("playback"), activeRoles = activeRoles)
+        // A player's state follows the first clock reading; wait for it, so
+        // the test goes on from a connection that has settled.
+        check(transport.hasSentMessageContaining("client/state")) {
+            "the client sent no client/state after the activation and a clock reading"
+        }
         handshakeCompleted = true
     }
 
@@ -238,6 +269,7 @@ class FakeSendSpinServer(
     fun sendStreamEnd() {
         val msg = buildJsonObject {
             put("type", "stream/end")
+            put("payload", buildJsonObject {})
         }
         transport.simulateTextMessage(msg.toString())
     }
@@ -298,8 +330,9 @@ class FakeSendSpinServer(
         val msg = buildJsonObject {
             put("type", "server/time")
             put("payload", buildJsonObject {
-                put("client_time", clientTimestamp)
-                put("server_time", serverTimestamp)
+                put("client_transmitted", clientTimestamp)
+                put("server_received", serverTimestamp)
+                put("server_transmitted", serverTimestamp)
             })
         }
         transport.simulateTextMessage(msg.toString())

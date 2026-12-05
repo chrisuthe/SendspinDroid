@@ -1,7 +1,10 @@
 package com.sendspindroid.sendspin.protocol
 
 import com.sendspindroid.sendspin.SendspinTimeFilter
+import com.sendspindroid.sendspin.crypto.InMemoryTrustStore
 import com.sendspindroid.sendspin.crypto.PskCategory
+import com.sendspindroid.sendspin.crypto.PskRecord
+import com.sendspindroid.sendspin.crypto.TrustStore
 import com.sendspindroid.sendspin.protocol.message.MessageBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -166,6 +169,136 @@ class SendSpinProtocolHandlerTest {
         handler.handleBinaryMessageForTest(audioFrame(3_000L))
 
         assertEquals(listOf(1_000L, 3_000L), handler.audioChunks.map { it.first })
+    }
+
+    @Test
+    fun `a json message of the wrong shape closes the connection`() {
+        // rc2 messaging.md, "Binary messages": a protocol error, so "the
+        // receiver MUST close the connection", for "a message of type `0`
+        // whose body is not a valid UTF-8 JSON object with a `type` string
+        // and a `payload` object".
+        val malformed = listOf(
+            "not json",
+            "[]",
+            "{\"payload\":{}}",
+            "{\"type\":5,\"payload\":{}}",
+            "{\"type\":\"server/state\"}",
+            "{\"type\":\"server/state\",\"payload\":[]}",
+        )
+        for (text in malformed) {
+            handler.protocolFailures.clear()
+            handler.handleTextMessageForTest(text)
+            assertEquals("closes on: $text", 1, handler.protocolFailures.size)
+        }
+    }
+
+    @Test
+    fun `a json message of an unknown type is ignored`() {
+        handler.handleTextMessageForTest("{\"type\":\"server/future\",\"payload\":{}}")
+        assertTrue(handler.protocolFailures.isEmpty())
+    }
+
+    @Test
+    fun `an audio chunk shorter than 13 bytes closes the connection`() {
+        // rc2 roles/player/v1.md: "An audio chunk shorter than 13 bytes is a
+        // protocol error: the client MUST close the connection."
+        handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
+        handler.handleBinaryMessageForTest(audioFrame(1_000L).copyOf(12))
+        assertEquals(1, handler.protocolFailures.size)
+        assertTrue(handler.audioChunks.isEmpty())
+    }
+
+    @Test
+    fun `a short audio chunk while the player role is inactive is discarded`() {
+        // rc2 messaging.md: clients "MUST discard binary messages whose type
+        // is assigned only to inactive roles".
+        activateRoles("\"controller@v1\"")
+        handler.handleBinaryMessageForTest(audioFrame(1_000L).copyOf(12))
+        assertTrue(handler.protocolFailures.isEmpty())
+    }
+
+    @Test
+    fun `stream start for the player is ignored on a connection without playback`() {
+        // rc2 messaging.md: "On a connection without `'playback'`, the client
+        // MUST ignore the `player` and `visualizer` objects in `stream/start`,
+        // leaving their values unvalidated, and discard player audio".
+        activateRoles("\"player@v1\"")
+        handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
+        handler.handleBinaryMessageForTest(audioFrame(1_000L))
+
+        assertTrue(handler.streamStarts.isEmpty())
+        assertTrue(handler.audioChunks.isEmpty())
+    }
+
+    @Test
+    fun `an activation that drops playback ends a player stream the server left open`() {
+        // The server "MUST send `stream/end` for the `player` [...] streams"
+        // before it drops 'playback' (rc2 messaging.md). When it did not, the
+        // stream ends here, as for a removed role.
+        handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
+        activateRoles("\"player@v1\"")
+
+        assertEquals(1, handler.streamEnds)
+        assertFalse(handler.exposedStreamActive())
+    }
+
+    @Test
+    fun `audio is discarded once an activation drops playback`() {
+        handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
+        handler.handleBinaryMessageForTest(audioFrame(1_000L))
+        activateRoles("\"player@v1\"")
+        handler.handleBinaryMessageForTest(audioFrame(2_000L))
+        handler.handleBinaryMessageForTest(audioFrame(3_000L).copyOf(12))
+
+        assertEquals(listOf(1_000L), handler.audioChunks.map { it.first })
+        assertTrue("discarded, not validated", handler.protocolFailures.isEmpty())
+    }
+
+    // rc2 roles/player/v1.md, "Output delay": "A client that holds a
+    // pairing record MUST NOT list `'set_output_delay'` on an unpaired
+    // session. A client that holds none MAY list it there, until it is paired."
+
+    private fun holdRecord() {
+        handler.store = InMemoryTrustStore(listOf(PskRecord("psk-a", ByteArray(32), "other-server")))
+    }
+
+    private fun lastPlayerCommands(): String {
+        handler.sentMessages.clear()
+        handler.setVolume(0.3)
+        return handler.sentMessages.last { it.contains("client/state") }
+            .substringAfter("\"supported_commands\":").substringBefore("]")
+    }
+
+    @Test
+    fun `set_output_delay is not offered on an unpaired session while a record is held`() {
+        holdRecord()
+        val commands = lastPlayerCommands()
+        assertFalse(commands, commands.contains("set_output_delay"))
+        assertTrue(commands, commands.contains("volume"))
+    }
+
+    @Test
+    fun `set_output_delay is offered on a paired session`() {
+        holdRecord()
+        handler.matchedCategory = PskCategory.LONG_TERM
+        assertTrue(lastPlayerCommands().contains("set_output_delay"))
+    }
+
+    @Test
+    fun `set_output_delay is offered on an unpaired session while no record is held`() {
+        handler.store = InMemoryTrustStore()
+        assertTrue(lastPlayerCommands().contains("set_output_delay"))
+    }
+
+    @Test
+    fun `a set_output_delay that was not offered is ignored`() {
+        // "commands absent from the client's current `supported_commands`
+        // are ignored by the client"
+        holdRecord()
+        handler.handleTextMessageForTest(
+            """{"type":"server/command","payload":{"player":{"command":"set_output_delay","output_delay_ms":200}}}"""
+        )
+        assertEquals(0.0, handler.exposedTimeFilter().outputDelayMs, 0.0)
     }
 
     @Test
@@ -337,7 +470,7 @@ class SendSpinProtocolHandlerTest {
     fun `default sync state is error before any sync measurement`() {
         // Per spec: a client that has not yet synchronized to the server
         // timeline must report state="error", not "synchronized".
-        val fresh = TestProtocolHandler()
+        val fresh = TestProtocolHandler(clockReading = false)
         assertEquals("error", fresh.exposedSyncState())
     }
 
@@ -446,26 +579,85 @@ class SendSpinProtocolHandlerTest {
     }
 
     @Test
-    fun `available stays true when sync is lost after first convergence`() {
+    fun `available is true whatever the clock, unless an external source holds the output`() {
+        // rc2 messaging.md: `false` - "the client is in use by an external
+        // system and will not yield to Sendspin on request". A clock that has
+        // not converged is not that, and a server takes `false` as a takeover.
         val filter = handler.exposedTimeFilter()
-        assertFalse("Not available before the filter converges", handler.exposedIsAvailable())
+        assertTrue("Available before any measurement", handler.exposedIsAvailable())
 
         for (i in 1..30) {
             filter.addMeasurement(10_000L, 3000L, i * 1_000_000L)
         }
         handler.evaluateAndPublishSyncStateForTest()
-        assertTrue(handler.exposedIsAvailable())
-
-        // "available: false" ends our streams, so losing sync mid-stream must
-        // mute locally instead of reporting it.
         filter.reset()
         handler.evaluateAndPublishSyncStateForTest()
         assertEquals("error", handler.exposedSyncState())
         assertTrue("Sync loss must not report unavailable", handler.exposedIsAvailable())
 
-        // A new connection starts from scratch.
         handler.resetSyncStateTrackingForTest()
+        assertTrue(handler.exposedIsAvailable())
+
+        handler.setExternalSource(true)
         assertFalse(handler.exposedIsAvailable())
+    }
+
+    @Test
+    fun `initial client_state waits for the first clock measurement while the player role is active`() {
+        // rc2 messaging.md, "Clock synchronization": "A client whose `player`
+        // or `source` role is active MUST NOT send its initial `client/state`
+        // until its time filter's `count` is at least 1."
+        val fresh = TestProtocolHandler(clockReading = false)
+        fresh.setHandshakeCompleteForTest()
+        fresh.handleTextMessageForTest(
+            """{"type":"server/activate","payload":{"activities":["playback"],"active_roles":["player@v1"]}}"""
+        )
+        fresh.setVolume(0.4)
+        assertTrue(
+            "no client/state before the first measurement",
+            fresh.sentMessages.none { it.contains("client/state") },
+        )
+
+        fresh.exposedTimeFilter().addMeasurement(10_000L, 3000L, 1_000_000L)
+        fresh.evaluateAndPublishSyncStateForTest()
+
+        val states = fresh.sentMessages.filter { it.contains("client/state") }
+        assertEquals(1, states.size)
+        assertTrue(states[0].contains("\"available\":true"))
+        assertTrue("carries the state set while it waited", states[0].contains("\"volume\":40"))
+    }
+
+    @Test
+    fun `initial client_state is sent at activation when the player role is not active`() {
+        val fresh = TestProtocolHandler(clockReading = false)
+        fresh.setHandshakeCompleteForTest()
+        fresh.handleTextMessageForTest(
+            """{"type":"server/activate","payload":{"activities":[],"active_roles":["controller@v1"]}}"""
+        )
+        assertEquals(1, fresh.sentMessages.count { it.contains("client/state") })
+    }
+
+    @Test
+    fun `a new connection waits for the first measurement again`() {
+        val fresh = TestProtocolHandler(clockReading = false)
+        fresh.setHandshakeCompleteForTest()
+        val activate =
+            """{"type":"server/activate","payload":{"activities":["playback"],"active_roles":["player@v1"]}}"""
+        fresh.handleTextMessageForTest(activate)
+        fresh.exposedTimeFilter().addMeasurement(10_000L, 3000L, 1_000_000L)
+        fresh.evaluateAndPublishSyncStateForTest()
+
+        fresh.resetConnectionStateForTest()
+        fresh.exposedTimeFilter().reset()
+        fresh.installEncryptedChannel(PlaintextCrypto)
+        fresh.setHandshakeCompleteForTest()
+        fresh.sentMessages.clear()
+        fresh.handleTextMessageForTest(activate)
+        assertTrue(fresh.sentMessages.none { it.contains("client/state") })
+
+        fresh.exposedTimeFilter().addMeasurement(10_000L, 3000L, 2_000_000L)
+        fresh.evaluateAndPublishSyncStateForTest()
+        assertEquals(1, fresh.sentMessages.count { it.contains("client/state") })
     }
 
     @Test
@@ -545,7 +737,9 @@ class SendSpinProtocolHandlerTest {
 
     @Test
     fun `required lead time is the cold value until the first stream starts, then the warm one`() {
-        activateRoles("\"${SendSpinProtocol.Roles.PLAYER}\"")
+        handler.handleTextMessageForTest(
+            """{"type":"server/activate","payload":{"activities":["playback"],"active_roles":["${SendSpinProtocol.Roles.PLAYER}"]}}"""
+        )
         val cold = "\"required_lead_time_ms\":${SendSpinProtocol.PlayerTiming.REQUIRED_LEAD_TIME_MS},"
         val warm = "\"required_lead_time_ms\":${SendSpinProtocol.PlayerTiming.REQUIRED_LEAD_TIME_WARM_MS},"
 
@@ -579,6 +773,21 @@ class SendSpinProtocolHandlerTest {
         assertTrue(state, state.contains("\"min_buffer_ms\":${SendSpinProtocol.PlayerTiming.MIN_BUFFER_MS + 120},"))
         // Not output_delay_ms: the server applies that one itself
         assertTrue(state, state.contains("\"output_delay_ms\":0,"))
+    }
+
+    @Test
+    fun `min_buffer_ms stays within its range whatever the sync offset`() {
+        // rc2 roles/player/v1.md: `min_buffer_ms` is an "integer [...] range
+        // 0-5000". `required_lead_time_ms` is only "non-negative".
+        activateRoles("\"${SendSpinProtocol.Roles.PLAYER}\"")
+        handler.filter.setUserSyncOffsetMs(-5000.0)
+
+        handler.sentMessages.clear()
+        handler.setExternalSource(true)
+
+        val state = handler.sentMessages.last()
+        assertTrue(state, state.contains("\"min_buffer_ms\":5000,"))
+        assertTrue(state, state.contains("\"required_lead_time_ms\":${SendSpinProtocol.PlayerTiming.REQUIRED_LEAD_TIME_MS + 5000},"))
     }
 
     @Test
@@ -692,13 +901,17 @@ class TestProtocolHandler(
     // sendBinaryFrame by the time the call that triggered it returns. A
     // StandardTestDispatcher holds it until the test runs the scheduler.
     private val testDispatcher: TestDispatcher = UnconfinedTestDispatcher(),
+    // One clock reading, as time sync gives a connected client: a player's
+    // initial client/state waits for the first (messaging.md, "Clock
+    // synchronization"). False for a client whose clock has none yet.
+    clockReading: Boolean = true,
 ) : SendSpinProtocolHandler("TestHandler") {
 
     private val testScope = CoroutineScope(testDispatcher)
 
     /** Virtual time for whatever the handler has scheduled with `delay`. */
     val testScheduler get() = testDispatcher.scheduler
-    private val timeFilter = SendspinTimeFilter()
+    private val timeFilter = SendspinTimeFilter().apply { if (clockReading) addMeasurement(0L, 1_000L, 1L) }
     val filter: SendspinTimeFilter get() = timeFilter
     val sentMessages = mutableListOf<String>()
     val metadataUpdates = mutableListOf<TrackMetadata>()
@@ -716,6 +929,7 @@ class TestProtocolHandler(
     fun exposedVolume(): Int = currentVolume
     fun exposedSyncState(): String = currentSyncState
     fun exposedIsAvailable(): Boolean = isAvailable()
+    fun exposedStreamActive(): Boolean = isStreamActive
     fun exposedTimeFilter(): SendspinTimeFilter = timeFilter
     fun lastMuteDecision(): Boolean = muteEvents.lastOrNull() ?: false
     fun evaluateAndPublishSyncStateForTest() = evaluateAndPublishSyncState()
@@ -746,6 +960,10 @@ class TestProtocolHandler(
     val protocolFailures = mutableListOf<String>()
 
     override fun matchedPskCategory(): PskCategory = matchedCategory
+
+    var store: TrustStore? = null
+
+    override fun trustStore(): TrustStore? = store
 
     override fun isUnpairedAccessEnabled(): Boolean = unpairedAccess
 

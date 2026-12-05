@@ -65,13 +65,23 @@ class NsdAdvertiserTest {
     }
 
     @Test
-    fun `a long name is cut to a DNS label but sent whole in TXT`() {
+    fun `a long name is cut to a DNS label, and in TXT to what client hello sends`() {
         val name = "é".repeat(40) // 80 bytes of UTF-8
 
         val info = NsdAdvertiser.serviceInfo(name, 8928, "/sendspin")
 
         assertEquals("é".repeat(31), info.serviceName)
-        assertEquals(name, String(info.attributes.getValue("name"), Charsets.UTF_8))
+        // The TXT `name` "SHOULD match the `name` the client sends in
+        // `client/hello`", which is at most 64 bytes (rc2 connection.md).
+        assertEquals("é".repeat(32), String(info.attributes.getValue("name"), Charsets.UTF_8))
+    }
+
+    @Test
+    fun `the instance name does not split a character`() {
+        val grin = "😀" // four bytes in UTF-8
+        val info = NsdAdvertiser.serviceInfo("ab" + grin.repeat(16), 8928, "/sendspin")
+
+        assertEquals("ab" + grin.repeat(15), info.serviceName)
     }
 
     @Test

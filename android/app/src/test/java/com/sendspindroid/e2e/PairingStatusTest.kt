@@ -150,7 +150,7 @@ class PairingStatusTest : E2ETestBase() {
         connectPaired()
         assertEquals(2, PairedServers.servers.value.size)
 
-        fakeTransport.simulateTextMessage("""{"type":"server/unpair"}""")
+        fakeTransport.simulateTextMessage("""{"type":"server/unpair","payload":{}}""")
         awaitClosed()
 
         assertEquals(listOf(otherRecord.pskId), PairedServers.servers.value.map { it.pskId })
@@ -253,7 +253,7 @@ class PairingStatusTest : E2ETestBase() {
         fakeTransport.simulateTextMessage(
             """{"type":"server/activate","payload":{"activities":["pairing"],"pairing":{"method":"pairing_psk"}}}"""
         )
-        fakeTransport.simulateTextMessage("""{"type":"server/pair-finalize"}""")
+        fakeTransport.simulateTextMessage("""{"type":"server/pair-finalize","payload":{}}""")
 
         fakeTransport.simulateTextMessage("""{"type":"server/activate","payload":{"activities":[]}}""")
 
@@ -276,7 +276,7 @@ class PairingStatusTest : E2ETestBase() {
         fakeTransport.simulateTextMessage(
             """{"type":"server/activate","payload":{"activities":["pairing"],"pairing":{"method":"pairing_psk"}}}"""
         )
-        fakeTransport.simulateTextMessage("""{"type":"server/pair-finalize"}""")
+        fakeTransport.simulateTextMessage("""{"type":"server/pair-finalize","payload":{}}""")
 
         val row = PairedServers.servers.value.single()
         assertEquals(serverId, row.serverId)

@@ -88,7 +88,7 @@ object MessageBuilder {
         val message = buildJsonObject {
             put("type", SendSpinProtocol.MessageType.CLIENT_HELLO)
             put("payload", buildJsonObject {
-                put("name", deviceName)
+                put("name", deviceName.truncateUtf8(MAX_NAME_UTF8_BYTES))
                 put("supported_roles", buildJsonArray {
                     add(kotlinx.serialization.json.JsonPrimitive(SendSpinProtocol.Roles.PLAYER))
                     add(kotlinx.serialization.json.JsonPrimitive(SendSpinProtocol.Roles.CONTROLLER))
@@ -102,8 +102,8 @@ object MessageBuilder {
                 })
                 put("device_info", buildJsonObject {
                     put("product_name", "SendSpinDroid")
-                    put("manufacturer", manufacturer)
-                    put("software_version", softwareVersion)
+                    put("manufacturer", manufacturer.truncateUtf8(MAX_NAME_UTF8_BYTES))
+                    put("software_version", softwareVersion.truncateUtf8(MAX_NAME_UTF8_BYTES))
                 })
                 put("player@v1_support", buildJsonObject {
                     put("supported_formats", buildJsonArray {
@@ -305,6 +305,8 @@ object MessageBuilder {
      * @param artworkRoleActive whether to include the `artwork` object. A role
      *   that defines a state object must report it once active, and the server
      *   sends no artwork until it has.
+     * @param offerSetOutputDelay whether `supported_commands` lists
+     *   `set_output_delay`
      */
     fun buildPlayerState(
         volume: Int,
@@ -316,6 +318,7 @@ object MessageBuilder {
         playerRoleActive: Boolean = true,
         format: FormatEntry? = null,
         artworkRoleActive: Boolean = false,
+        offerSetOutputDelay: Boolean = true,
     ): String {
         val message = buildJsonObject {
             put("type", SendSpinProtocol.MessageType.CLIENT_STATE)
@@ -338,16 +341,18 @@ object MessageBuilder {
                     put("output_delay_ms", outputDelayMs.roundToInt().coerceIn(0, 5000))
                     // Both timing fields are always required for players.
                     put("required_lead_time_ms", requiredLeadTimeMs)
-                    put("min_buffer_ms", minBufferMs)
+                    // "range 0-5000"; a large negative sync offset adds more.
+                    put("min_buffer_ms", minBufferMs.coerceIn(0, 5000))
                     // "subset of: 'volume', 'mute', 'set_output_delay'".
                     // Advertises settability, not reportability: the spec says a
                     // server "MUST NOT treat a reported volume or muted as
                     // settable while the matching command is absent" from this
-                    // list. We handle all three.
+                    // list. We handle all three, but `set_output_delay` is
+                    // withheld where the caller may not offer it.
                     put("supported_commands", buildJsonArray {
                         add(kotlinx.serialization.json.JsonPrimitive("volume"))
                         add(kotlinx.serialization.json.JsonPrimitive("mute"))
-                        add(kotlinx.serialization.json.JsonPrimitive("set_output_delay"))
+                        if (offerSetOutputDelay) add(kotlinx.serialization.json.JsonPrimitive("set_output_delay"))
                     })
                     if (format != null) put("format", formatObject(format))
                 })

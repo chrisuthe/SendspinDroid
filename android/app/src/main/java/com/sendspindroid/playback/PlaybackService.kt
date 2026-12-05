@@ -485,6 +485,9 @@ class PlaybackService : MediaLibraryService() {
         const val COMMAND_CONNECT = "com.sendspindroid.CONNECT"
         const val COMMAND_DISCONNECT = "com.sendspindroid.DISCONNECT"
         const val COMMAND_EXIT = "com.sendspindroid.EXIT"
+
+        /** With [COMMAND_EXIT]: the app is restarting, so the goodbye says `restart`. */
+        const val ARG_RESTART = "restart"
         const val COMMAND_SET_VOLUME = "com.sendspindroid.SET_VOLUME"
         /** Mute or un-mute this player ([ARG_MUTED]), as the server's `mute` command does. */
         const val COMMAND_SET_MUTED = "com.sendspindroid.SET_MUTED"
@@ -1841,10 +1844,14 @@ class PlaybackService : MediaLibraryService() {
     /**
      * Disconnects from the current server.
      */
-    fun disconnectFromServer(onFlushed: () -> Unit = {}) {
+    fun disconnectFromServer(restarting: Boolean = false, onFlushed: () -> Unit = {}) {
         Log.d(TAG, "Disconnecting from server")
         val client = sendSpinClient
-        if (client == null) onFlushed() else client.disconnect(onFlushed)
+        when {
+            client == null -> onFlushed()
+            restarting -> client.disconnectForRestart(onFlushed)
+            else -> client.disconnect(onFlushed)
+        }
     }
 
     /**
@@ -3164,7 +3171,7 @@ class PlaybackService : MediaLibraryService() {
                         result.set(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
                     mainHandler.postDelayed(finish, EXIT_FLUSH_TIMEOUT_MS)
-                    disconnectFromServer { mainHandler.post(finish) }
+                    disconnectFromServer(restarting = args.getBoolean(ARG_RESTART)) { mainHandler.post(finish) }
                     result
                 }
 
