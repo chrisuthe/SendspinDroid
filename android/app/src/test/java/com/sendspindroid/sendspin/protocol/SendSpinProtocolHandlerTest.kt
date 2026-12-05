@@ -231,6 +231,18 @@ class SendSpinProtocolHandlerTest {
     }
 
     @Test
+    fun `an activation that drops playback ends a player stream the server left open`() {
+        // The server "MUST send `stream/end` for the `player` [...] streams"
+        // before it drops 'playback' (rc2 messaging.md). When it did not, the
+        // stream ends here, as for a removed role.
+        handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
+        activateRoles("\"player@v1\"")
+
+        assertEquals(1, handler.streamEnds)
+        assertFalse(handler.exposedStreamActive())
+    }
+
+    @Test
     fun `audio is discarded once an activation drops playback`() {
         handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
         handler.handleBinaryMessageForTest(audioFrame(1_000L))
@@ -902,6 +914,7 @@ class TestProtocolHandler(
     fun exposedVolume(): Int = currentVolume
     fun exposedSyncState(): String = currentSyncState
     fun exposedIsAvailable(): Boolean = isAvailable()
+    fun exposedStreamActive(): Boolean = isStreamActive
     fun exposedTimeFilter(): SendspinTimeFilter = timeFilter
     fun lastMuteDecision(): Boolean = muteEvents.lastOrNull() ?: false
     fun evaluateAndPublishSyncStateForTest() = evaluateAndPublishSyncState()

@@ -1316,6 +1316,9 @@ abstract class SendSpinProtocolHandler(
                 Log.i(tag, "server/activate accepted: activities=${activate.activities} " +
                     "roles=${outcome.activeRoles}")
                 if (removedRoles.isNotEmpty()) discardRemovedRoles(removedRoles)
+                // The server owes a stream/end before it drops 'playback', as
+                // before it removes the role; this acts only when none arrived.
+                if (Activity.PLAYBACK !in activities && _streamActive) endPlayerStream()
                 if (wasPlayer != playerRoleActive) onPlayerRoleChanged(playerRoleActive)
                 onAdmissionStateChanged(
                     AdmissionState.from(activate.activities, outcome.activeRoles)
