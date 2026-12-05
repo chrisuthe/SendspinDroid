@@ -215,6 +215,31 @@ class SendSpinProtocolHandlerTest {
     }
 
     @Test
+    fun `stream start for the player is ignored on a connection without playback`() {
+        // rc2 messaging.md: "On a connection without `'playback'`, the client
+        // MUST ignore the `player` and `visualizer` objects in `stream/start`,
+        // leaving their values unvalidated, and discard player audio".
+        activateRoles("\"player@v1\"")
+        handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
+        handler.handleBinaryMessageForTest(audioFrame(1_000L))
+
+        assertTrue(handler.streamStarts.isEmpty())
+        assertTrue(handler.audioChunks.isEmpty())
+    }
+
+    @Test
+    fun `audio is discarded once an activation drops playback`() {
+        handler.handleTextMessageForTest(buildStreamStartJson(codec = "pcm", sampleRate = 48000, channels = 2, bitDepth = 16))
+        handler.handleBinaryMessageForTest(audioFrame(1_000L))
+        activateRoles("\"player@v1\"")
+        handler.handleBinaryMessageForTest(audioFrame(2_000L))
+        handler.handleBinaryMessageForTest(audioFrame(3_000L).copyOf(12))
+
+        assertEquals(listOf(1_000L), handler.audioChunks.map { it.first })
+        assertTrue("discarded, not validated", handler.protocolFailures.isEmpty())
+    }
+
+    @Test
     fun `losing and regaining the player role is reported`() {
         handler.playerRoleChanges.clear()  // the activation in setUp added it
         activateRoles("\"controller@v1\"")
@@ -650,7 +675,9 @@ class SendSpinProtocolHandlerTest {
 
     @Test
     fun `required lead time is the cold value until the first stream starts, then the warm one`() {
-        activateRoles("\"${SendSpinProtocol.Roles.PLAYER}\"")
+        handler.handleTextMessageForTest(
+            """{"type":"server/activate","payload":{"activities":["playback"],"active_roles":["${SendSpinProtocol.Roles.PLAYER}"]}}"""
+        )
         val cold = "\"required_lead_time_ms\":${SendSpinProtocol.PlayerTiming.REQUIRED_LEAD_TIME_MS},"
         val warm = "\"required_lead_time_ms\":${SendSpinProtocol.PlayerTiming.REQUIRED_LEAD_TIME_WARM_MS},"
 

@@ -1157,6 +1157,14 @@ abstract class SendSpinProtocolHandler(
 
     private fun roleActive(role: String): Boolean = role in activeRoles
 
+    /**
+     * Whether the player's stream and audio are taken. The role must be
+     * active, and "On a connection without `'playback'`, the client [...]
+     * discard[s] player audio" (messaging.md, `stream/start`).
+     */
+    private fun playerAudioAccepted(): Boolean =
+        roleActive(ROLE_PLAYER_V1) && Activity.PLAYBACK in activities
+
     protected open fun handleServerHello(payload: JsonObject?) {
         val serverName = MessageParser.parseServerHello(payload, "Unknown")
         if (serverName == null) {
@@ -2131,12 +2139,17 @@ abstract class SendSpinProtocolHandler(
             ?.takeIf { roleActive(SendSpinProtocol.Roles.ARTWORK) }
             ?.let { handleArtworkStreamStart(it) }
 
-        val config = MessageParser.parseStreamStart(payload)
-        if (config == null) return
-        if (!roleActive(ROLE_PLAYER_V1)) {
-            Log.w(tag, "Ignoring stream/start for the player: the role is not active")
+        if (payload?.get("player") == null) return
+        // Checked before the object is parsed: "On a connection without
+        // `'playback'`, the client MUST ignore the `player` and `visualizer`
+        // objects in `stream/start`, leaving their values unvalidated".
+        if (!playerAudioAccepted()) {
+            Log.w(tag, "Ignoring stream/start for the player: role active=${roleActive(ROLE_PLAYER_V1)}, " +
+                "activities=$activities")
             return
         }
+        val config = MessageParser.parseStreamStart(payload)
+        if (config == null) return
 
         val formatChanged = _streamActive && config != _currentStreamConfig
         if (_streamActive) {
@@ -2286,8 +2299,9 @@ abstract class SendSpinProtocolHandler(
                     // "An audio chunk shorter than 13 bytes is a protocol error:
                     // the client MUST close the connection" (roles/player/v1.md).
                     // One for an inactive role is discarded, as its type is
-                    // "assigned only to inactive roles".
-                    if (playerRoleActive) onProtocolFailure("audio chunk shorter than 13 bytes")
+                    // "assigned only to inactive roles", and so is one on a
+                    // connection without 'playback'.
+                    if (playerAudioAccepted()) onProtocolFailure("audio chunk shorter than 13 bytes")
                 } else {
                     BinaryMessageParser.parse(decoded.type, decoded.body)
                         ?.let { dispatchBinaryMessage(it) }
@@ -2308,6 +2322,7 @@ abstract class SendSpinProtocolHandler(
     private fun dispatchBinaryMessage(message: BinaryMessageParser.BinaryMessage) {
         when (message) {
             is BinaryMessageParser.BinaryMessage.Audio -> {
+                if (!playerAudioAccepted()) return
                 // Spec: binary messages should be rejected if there is no
                 // active stream (e.g. chunks in flight after stream/end).
                 if (!_streamActive) {
