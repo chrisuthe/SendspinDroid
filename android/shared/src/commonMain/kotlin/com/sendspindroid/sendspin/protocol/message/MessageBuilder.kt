@@ -341,7 +341,8 @@ object MessageBuilder {
                     put("output_delay_ms", outputDelayMs.roundToInt().coerceIn(0, 5000))
                     // Both timing fields are always required for players.
                     put("required_lead_time_ms", requiredLeadTimeMs)
-                    put("min_buffer_ms", minBufferMs)
+                    // "range 0-5000"; a large negative sync offset adds more.
+                    put("min_buffer_ms", minBufferMs.coerceIn(0, 5000))
                     // "subset of: 'volume', 'mute', 'set_output_delay'".
                     // Advertises settability, not reportability: the spec says a
                     // server "MUST NOT treat a reported volume or muted as

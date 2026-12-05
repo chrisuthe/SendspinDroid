@@ -776,6 +776,21 @@ class SendSpinProtocolHandlerTest {
     }
 
     @Test
+    fun `min_buffer_ms stays within its range whatever the sync offset`() {
+        // rc2 roles/player/v1.md: `min_buffer_ms` is an "integer [...] range
+        // 0-5000". `required_lead_time_ms` is only "non-negative".
+        activateRoles("\"${SendSpinProtocol.Roles.PLAYER}\"")
+        handler.filter.setUserSyncOffsetMs(-5000.0)
+
+        handler.sentMessages.clear()
+        handler.setExternalSource(true)
+
+        val state = handler.sentMessages.last()
+        assertTrue(state, state.contains("\"min_buffer_ms\":5000,"))
+        assertTrue(state, state.contains("\"required_lead_time_ms\":${SendSpinProtocol.PlayerTiming.REQUIRED_LEAD_TIME_MS + 5000},"))
+    }
+
+    @Test
     fun `a positive sync offset changes neither timing parameter`() {
         activateRoles("\"${SendSpinProtocol.Roles.PLAYER}\"")
         handler.filter.setUserSyncOffsetMs(200.0)
