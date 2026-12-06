@@ -1086,7 +1086,11 @@ abstract class SendSpinProtocolHandler(
      * Dispatches to appropriate handler based on message type.
      */
     protected fun handleTextMessage(text: String) {
-        Log.d(tag, "Received: ${text.take(500)}")
+        // server/time replies are half of everything the app logs; each burst
+        // is summed up by TimeSyncManager's "Time sync" lines instead.
+        if (!text.contains("\"type\":\"${SendSpinProtocol.MessageType.SERVER_TIME}\"")) {
+            Log.d(tag, "Received: ${text.take(500)}")
+        }
 
         // "A message of type `0` whose body is not a valid UTF-8 JSON object
         // with a `type` string and a `payload` object" is a protocol error:
