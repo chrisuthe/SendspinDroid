@@ -1495,9 +1495,7 @@ class PlaybackService : MediaLibraryService() {
             engine.onAudioChunk(serverTimeMicros, audioData)
 
         override fun onVolumeChanged(volume: Int) {
-            Log.i(TAG, "[cmd-trace] T2 onVolumeChanged ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name} vol=$volume")
             mainHandler.post {
-                Log.i(TAG, "[cmd-trace] T3 onVolumeChanged.post ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name} vol=$volume")
                 // Convert from 0-100 to 0.0-1.0 and apply to device volume
                 val volumeFloat = volume / 100f
                 setVolume(volumeFloat)  // Sets device STREAM_MUSIC volume and the cached volume
@@ -2124,7 +2122,6 @@ class PlaybackService : MediaLibraryService() {
 
         // Set device volume (no flags = silent, no UI popup)
         am.setStreamVolume(AudioManager.STREAM_MUSIC, newVolume, 0)
-        Log.i(TAG, "[cmd-trace] T4 setStreamVolume ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name} new=$newVolume max=$maxVolume")
 
         // The track gain goes with the index that plays, so it is set once
         // the index is read back.

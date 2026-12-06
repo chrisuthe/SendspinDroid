@@ -2100,7 +2100,6 @@ abstract class SendSpinProtocolHandler(
     }
 
     protected fun handleServerCommand(payload: JsonObject?) {
-        Log.i(tag, "[cmd-trace] T1 handleServerCommand ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
         // The player object is carried "only if the player role is active".
         if (!roleActive(ROLE_PLAYER_V1)) {
             Log.w(tag, "Ignoring server/command: the player role is not active")
@@ -2195,8 +2194,6 @@ abstract class SendSpinProtocolHandler(
     }
 
     protected fun handleStreamClear(payload: JsonObject?) {
-        Log.i(tag, "[cmd-trace] T1 handleStreamClear ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
-
         // The dispatcher used to call this with no payload at all, so every
         // clear was treated as global: a visualizer-only clear reset the
         // decoder and discarded the whole chunk queue mid-track. The field is
@@ -2219,7 +2216,6 @@ abstract class SendSpinProtocolHandler(
     }
 
     protected fun handleStreamEnd(payload: JsonObject?) {
-        Log.i(tag, "[cmd-trace] T1 handleStreamEnd ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
         val rolesArray = payload?.get("roles")?.jsonArray
         val roles = rolesArray?.map { it.jsonPrimitive.content }
 
