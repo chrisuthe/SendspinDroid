@@ -204,7 +204,6 @@ abstract class BaseWebSocketTransport(
                                     // String and the bytes cannot disagree.
                                     val raw = frame.data
                                     val txt = raw.decodeToString()
-                                    Log.i(tag, "[cmd-trace] T0 wire-text len=${txt.length}")
                                     listener?.onMessage(txt, raw)
                                 }
                                 is Frame.Binary -> listener?.onMessage(frame.readBytes())

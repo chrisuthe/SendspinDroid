@@ -1086,8 +1086,6 @@ abstract class SendSpinProtocolHandler(
      * Dispatches to appropriate handler based on message type.
      */
     protected fun handleTextMessage(text: String) {
-        Log.d(tag, "Received: ${text.take(500)}")
-
         // "A message of type `0` whose body is not a valid UTF-8 JSON object
         // with a `type` string and a `payload` object" is a protocol error:
         // "the receiver MUST close the connection" (messaging.md).
@@ -1097,6 +1095,15 @@ abstract class SendSpinProtocolHandler(
             null
         }
         val type = (json?.get("type") as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+        // server/time replies are half of everything the app logs; each burst
+        // is summed up by TimeSyncManager's "Time sync" lines instead. The
+        // parsed type decides, as it does for dispatch, and a malformed
+        // message (no type) is still logged.
+        if (type != SendSpinProtocol.MessageType.SERVER_TIME) {
+            Log.d(tag, "Received: ${text.take(500)}")
+        }
+
         val payload = json?.get("payload") as? JsonObject
         if (type == null || payload == null) {
             onProtocolFailure("JSON message is not an object with a type string and a payload object")
@@ -2100,7 +2107,6 @@ abstract class SendSpinProtocolHandler(
     }
 
     protected fun handleServerCommand(payload: JsonObject?) {
-        Log.i(tag, "[cmd-trace] T1 handleServerCommand ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
         // The player object is carried "only if the player role is active".
         if (!roleActive(ROLE_PLAYER_V1)) {
             Log.w(tag, "Ignoring server/command: the player role is not active")
@@ -2195,8 +2201,6 @@ abstract class SendSpinProtocolHandler(
     }
 
     protected fun handleStreamClear(payload: JsonObject?) {
-        Log.i(tag, "[cmd-trace] T1 handleStreamClear ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
-
         // The dispatcher used to call this with no payload at all, so every
         // clear was treated as global: a visualizer-only clear reset the
         // decoder and discarded the whole chunk queue mid-track. The field is
@@ -2219,7 +2223,6 @@ abstract class SendSpinProtocolHandler(
     }
 
     protected fun handleStreamEnd(payload: JsonObject?) {
-        Log.i(tag, "[cmd-trace] T1 handleStreamEnd ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
         val rolesArray = payload?.get("roles")?.jsonArray
         val roles = rolesArray?.map { it.jsonPrimitive.content }
 

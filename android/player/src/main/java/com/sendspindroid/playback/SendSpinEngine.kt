@@ -311,7 +311,6 @@ class SendSpinEngine(
     }
 
     fun onStreamClear() {
-        Log.i(TAG, "[cmd-trace] T2 onStreamClear ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
         // Decoder flush goes through the channel so it is ordered with
         // any in-flight Chunk tasks: every chunk enqueued before the
         // stream/clear message decodes with the pre-flush decoder
@@ -326,7 +325,6 @@ class SendSpinEngine(
         scope.launch { decodeChannel.send(DecodeTask.Flush) }
 
         scope.launch {
-            Log.i(TAG, "[cmd-trace] T3 onStreamClear.post ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
             Log.d(TAG, "Stream clear - flushing audio buffer")
             releaseRetiredPlayers()
             player?.clearBuffer()
@@ -334,15 +332,12 @@ class SendSpinEngine(
     }
 
     fun onStreamEnd() {
-        Log.i(TAG, "[cmd-trace] T2 onStreamEnd ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
-
         // Invalidate the ending stream's pre-buffered chunks (issue #114).
         decodeGeneration++
         streamEpoch.incrementAndGet()
         activeStream = null
 
         scope.launch {
-            Log.i(TAG, "[cmd-trace] T3 onStreamEnd.post ts=${System.nanoTime() / 1_000_000} thread=${Thread.currentThread().name}")
             Log.i(TAG, "Stream end - server terminated playback")
             // Enter idle mode: keep AudioTrack alive and writing silence
             // so DAC timestamps stay warm for the next stream start

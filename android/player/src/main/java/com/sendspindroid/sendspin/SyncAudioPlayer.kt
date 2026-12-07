@@ -789,8 +789,6 @@ class SyncAudioPlayer(
      */
     fun enterIdle() {
         stateLock.withLock {
-            PlayerLog.Audio.i("[cmd-trace] T4 enterIdle ts=${nowNs() / 1_000_000} thread=${Thread.currentThread().name}")
-
             // NOTE: Do NOT stop AudioTrack or cancel playback loop.
             // The loop will continue in INITIALIZING state, writing silence
             // to keep DAC timestamps warm.
@@ -1037,8 +1035,6 @@ class SyncAudioPlayer(
         }
 
         stateLock.withLock {
-            PlayerLog.Audio.i("[cmd-trace] T4 clearBuffer ts=${nowNs() / 1_000_000} thread=${Thread.currentThread().name}")
-
             // Reset paused state - we're starting a fresh stream (e.g., after seek)
             // This ensures playback loop will process new chunks even if we were paused.
             // The loop's reset flushes the track and sets it playing again.
