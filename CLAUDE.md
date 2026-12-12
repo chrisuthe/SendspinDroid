@@ -63,11 +63,26 @@ Bytes 13+:   Encoded audio frame
 ```
 
 ### Audio Format
-- 48kHz sample rate
+- 48kHz sample rate, unless "Hi-res audio" is on (see below)
 - 16-bit, 24-bit, or 32-bit signed PCM (negotiated via client hello)
 - Stereo (2 channels): only stereo is advertised, as a change of channel count
   needs a new AudioTrack and so cannot be gapless
 - Audio sample data is little-endian; header timestamps are big-endian
+
+**Hi-res audio** (`UserSettings.hiResAudio`, off by default): the hello lists
+FLAC then PCM at every rate the HDMI output takes (`OutputCapabilities`;
+48kHz if none, or not HDMI), 24-bit then 16-bit, no Opus, and no `format`
+preference is sent, so the server can pick each track's own rate. Below API 31
+24-bit plays as float (`AudioTrackSink` converts at the write), and FLAC is
+decoded to float to keep 24 bits. Queue and `buffer_capacity` are capped at
+32 MiB. Low memory mode overrides it.
+
+Tried on an NVIDIA Shield (Android 11) over HDMI and reported to work well; a
+separate test app showed 44.1-192kHz reaching the receiver at its own rate.
+Not checked: bit-exactness, audio lost at a rate change, sync over a long
+192kHz run. Deferred: closing the old output before opening the new one when
+the rate changes within a stream (`switchOutputFormat`); `stream/end` +
+`stream/start`, as Music Assistant does it, already releases first.
 
 ### Client State (`client/state`)
 Reports client state to server:
@@ -189,4 +204,4 @@ The CLI shows the canonical approach:
 ### Android Deviations from the Python Reference
 
 - **Sync correction**: follows the suggested strategy of the Sendspin `player@v1` spec ("Playback Synchronization") instead of the reference's proportional +/-4% rate. Outside a +/-100us dead band, `SyncAudioPlayer` drops or repeats one 21us step (1 frame at 48kHz) every 20ms (`CORRECTION_STEP_US`, `CORRECTION_INTERVAL_US`): about 0.1% speed change, enough to absorb 1ms of error per second. Past the +/-1ms floor the steps come closer together, as far as it takes to be back within 10s, up to the spec's +/-0.5% over any 150ms; the spacing is held until the error is back inside the floor. When raw and smoothed error both pass 50ms (`SNAP_THRESHOLD_US`), more than that can bring back, it resyncs in one shot instead: drop the late leading frames, or insert silence if early. What a start was off by is resynced from 1ms, once, by the readings of the 500ms grace period together. Do not lower the 50ms threshold: on a device whose timestamps jitter by several ms, snapping on small errors glitches twice a second (#383). A start, an output that has run dry (an empty queue alone is not an underrun), and an error past 500ms on two consecutive readings (`REANCHOR_THRESHOLD_US`) all go through start gating, which drops the audio that is late and waits for audio that is early. The queue is never discarded for a sync error: the server does not resend.
-- **Audio output API**: `AudioTrack` in `MODE_STREAM` instead of `sounddevice`. DAC position is read via `AudioTrack.getTimestamp()` for sync-error measurement and start-gating. `AudioTimestamp.nanoTime` is already on the `System.nanoTime` clock and is used directly. Its readings jitter by about +/-0.65ms on a tablet, so the error is Kalman-smoothed (`SyncErrorFilter`) before it drives corrections. The track is kept fed with silence while idle or waiting to start: a track left to underrun freezes its timestamps.
+- **Audio output API**: `AudioTrack` in `MODE_STREAM` instead of `sounddevice`. DAC position is read via `AudioTrack.getTimestamp()` for sync-error measurement and start-gating. `AudioTimestamp.nanoTime` is already on the `System.nanoTime` clock and is used directly. Its readings jitter by about +/-0.65ms on a tablet, so the error is Kalman-smoothed (`SyncErrorFilter`) before it drives corrections. The track asks for the low-latency path, except with Hi-res audio on, where only the normal path has been seen to keep the rate. The track is kept fed with silence while idle or waiting to start: a track left to underrun freezes its timestamps.

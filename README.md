@@ -22,7 +22,8 @@ A native Android client for [SendSpin](https://www.sendspin-audio.com/). It play
 - **FLAC** -- lossless quality
 - **PCM** -- uncompressed raw audio, 16, 24 or 32-bit
 - Preferred codec selection
-- 48 kHz stereo output
+- 48 kHz stereo output by default
+- **Hi-res audio** (off by default) -- play each track at its own sample rate, up to 192 kHz 24-bit, over HDMI. The server must support it, and the setting applies from the next connection. It uses FLAC or PCM rather than Opus
 
 ### Interface
 - Material You dynamic colors -- matches your wallpaper on Android 12+
@@ -51,6 +52,7 @@ A native Android client for [SendSpin](https://www.sendspin-audio.com/). It play
 - Display preferences (full-screen mode, keep screen on, layout mode)
 - Audio sync offset tuning
 - Preferred codec selection
+- Hi-res audio
 - Low memory mode for older devices
 - High power mode for always-on devices
 - Debug logging with log export
