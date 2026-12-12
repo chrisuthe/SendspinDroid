@@ -277,6 +277,29 @@ class MessageBuilderTest {
         )
     }
 
+    @Test
+    fun calculateBufferCapacity_cappedAt32MiB() {
+        val formats = listOf(MessageBuilder.FormatEntry("pcm", 192000, 2, 24))
+        assertEquals(33_554_432, MessageBuilder.calculateBufferCapacity(formats, 35))
+    }
+
+    // --- buildHiResFormats ---
+
+    @Test
+    fun buildHiResFormats_flacThenPcm_24First_rateOrder() {
+        val formats = MessageBuilder.buildHiResFormats(listOf(44100, 48000, 192000), listOf(16, 24)) { true }
+        assertEquals(listOf("flac", "pcm"), formats.map { it.codec }.distinct())
+        assertEquals(listOf(48000, 44100, 192000), formats.map { it.sampleRate }.distinct())
+        assertEquals(listOf(24, 16), formats.take(2).map { it.bitDepth })
+        assertEquals(12, formats.size)
+    }
+
+    @Test
+    fun buildHiResFormats_noRates_is48k() {
+        val formats = MessageBuilder.buildHiResFormats(emptyList(), listOf(16)) { true }
+        assertEquals(setOf(48000), formats.map { it.sampleRate }.toSet())
+    }
+
     // --- buildSupportedFormats ---
 
     @Test

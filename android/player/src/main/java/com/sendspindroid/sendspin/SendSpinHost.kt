@@ -28,6 +28,12 @@ interface SendSpinHost {
     /** The codec to list first in `client/hello`. */
     fun preferredCodec(): String
 
+    /** Advertise every rate the output takes, so each track plays at its own. */
+    val hiResAudio: Boolean get() = false
+
+    /** The rates to advertise with [hiResAudio] on. */
+    fun hiResSampleRates(): List<Int> = listOf(48_000)
+
     /** Delay beyond the audio port, as last set by a server. */
     fun outputDelayMs(): Int
 

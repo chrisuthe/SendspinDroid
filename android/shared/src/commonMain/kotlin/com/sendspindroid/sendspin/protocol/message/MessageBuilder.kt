@@ -424,7 +424,41 @@ object MessageBuilder {
             ?: (SendSpinProtocol.AudioFormat.SAMPLE_RATE
                     * SendSpinProtocol.AudioFormat.CHANNELS
                     * (SendSpinProtocol.AudioFormat.BIT_DEPTH / 8))
-        return durationSec * maxPcmBytesPerSec
+        return (durationSec.toLong() * maxPcmBytesPerSec)
+            .coerceAtMost(SendSpinProtocol.Buffer.MAX_BYTES.toLong())
+            .toInt()
+    }
+
+    /**
+     * The order hi-res rates are listed in. A server matches a track's own
+     * rate where it can; this is what it falls back through otherwise.
+     */
+    private val HI_RES_RATE_ORDER = listOf(48_000, 44_100, 96_000, 88_200, 192_000, 176_400)
+
+    /**
+     * supported_formats for hi-res playback: FLAC, then PCM, at every rate of
+     * [sampleRates], so the server can send each track at its own. No Opus,
+     * which stops at 48 kHz. 24-bit is listed before 16-bit: Music Assistant
+     * takes the first entry's depth for a track at the first entry's rate.
+     */
+    fun buildHiResFormats(
+        sampleRates: List<Int>,
+        flacBitDepths: List<Int>,
+        isCodecSupported: (String) -> Boolean
+    ): List<FormatEntry> {
+        val rates = sampleRates
+            .ifEmpty { listOf(SendSpinProtocol.AudioFormat.SAMPLE_RATE) }
+            .sortedBy { HI_RES_RATE_ORDER.indexOf(it) }
+        return buildList {
+            for ((codec, depths) in listOf("flac" to flacBitDepths, "pcm" to listOf(24, 16))) {
+                if (!isCodecSupported(codec)) continue
+                for (rate in rates) {
+                    for (depth in depths.sortedDescending()) {
+                        add(FormatEntry(codec, rate, SendSpinProtocol.AudioFormat.CHANNELS, depth))
+                    }
+                }
+            }
+        }
     }
 
     /**

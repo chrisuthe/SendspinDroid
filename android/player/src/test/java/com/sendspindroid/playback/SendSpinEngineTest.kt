@@ -33,6 +33,8 @@ class SendSpinEngineTest {
     private val players = mutableListOf<SyncAudioPlayer>()
     private val queueCaps = mutableListOf<Long>()
     private var playerMuted = false
+    private var hiRes = false
+    private val lowLatencies = mutableListOf<Boolean>()
 
     private lateinit var engine: SendSpinEngine
 
@@ -52,8 +54,10 @@ class SendSpinEngineTest {
             playerMuted = { playerMuted },
             mainDispatcher = dispatcher,
             decodeDispatcher = dispatcher,
-            newPlayer = { _, sampleRate, channels, bitDepth, maxQueueSamples ->
+            hiRes = { hiRes },
+            newPlayer = { _, sampleRate, channels, bitDepth, maxQueueSamples, lowLatency ->
                 queueCaps += maxQueueSamples
+                lowLatencies += lowLatency
                 mockk<SyncAudioPlayer>(relaxed = true).also { p ->
                     every { p.matchesFormat(any(), any(), any()) } answers {
                         firstArg<Int>() == sampleRate && secondArg<Int>() == channels && thirdArg<Int>() == bitDepth
@@ -386,6 +390,24 @@ class SendSpinEngineTest {
 
         verify { players[0].release() }
         assertEquals("player=1", events.last())
+    }
+
+    @Test
+    fun `hi-res players do not ask for the low latency path`() {
+        startStream()
+        hiRes = true
+        engine.onStreamEnd()
+        startStream(192_000)
+
+        assertEquals(listOf(true, false), lowLatencies)
+    }
+
+    @Test
+    fun `the decoded queue is capped in bytes at hi-res`() {
+        engine.onStreamStart("pcm", 192_000, 2, 24, null)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(5_592_405L, queueCaps.single())
     }
 
     @Test

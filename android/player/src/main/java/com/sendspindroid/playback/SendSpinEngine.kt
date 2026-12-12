@@ -40,6 +40,8 @@ class SendSpinEngine(
     private val listener: Listener,
     /** Cap the decoded queue at about ten seconds. Read when a player is created. */
     private val lowMemoryMode: () -> Boolean,
+    /** Hi-res audio is on. Read when a player is created. */
+    private val hiRes: () -> Boolean = { false },
     /** The saved `muted` state. Read when a player is created. */
     private val playerMuted: () -> Boolean,
     /** Ordered with the host's own main-thread posts: pass one built on the host's Handler. */
@@ -50,14 +52,15 @@ class SendSpinEngine(
     // for the H-4 + M-8 rationale.
     @OptIn(ExperimentalCoroutinesApi::class)
     private val decodeDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
-    private val newPlayer: (SendspinTimeFilter, sampleRate: Int, channels: Int, bitDepth: Int, maxQueueSamples: Long) -> SyncAudioPlayer =
-        { timeFilter, sampleRate, channels, bitDepth, maxQueueSamples ->
+    private val newPlayer: (SendspinTimeFilter, sampleRate: Int, channels: Int, bitDepth: Int, maxQueueSamples: Long, lowLatency: Boolean) -> SyncAudioPlayer =
+        { timeFilter, sampleRate, channels, bitDepth, maxQueueSamples, lowLatency ->
             SyncAudioPlayer(
                 timeFilter = timeFilter,
                 sampleRate = sampleRate,
                 channels = channels,
                 bitDepth = bitDepth,
                 maxQueueSamples = maxQueueSamples,
+                lowLatency = lowLatency,
             )
         },
 ) {
@@ -668,12 +671,13 @@ class SendSpinEngine(
         // DURATION_NORMAL_SEC at the highest PCM byte rate advertised, so
         // twice it holds 16-bit PCM. Uncapped, an Opus backlog filling it
         // would decode to 13-17 minutes (150-200 MB). Low memory mode: ~10 s.
-        val maxSamples = sampleRate.toLong() * if (lowMemoryMode()) {
+        val secondsCap = sampleRate.toLong() * if (lowMemoryMode()) {
             SendSpinProtocol.Buffer.DURATION_LOW_MEM_SEC
         } else {
             2 * SendSpinProtocol.Buffer.DURATION_NORMAL_SEC
         }
-        val created = newPlayer(timeFilter, sampleRate, channels, bitDepth, maxSamples)
+        val maxSamples = minOf(secondsCap, SendSpinProtocol.Buffer.MAX_BYTES.toLong() / (channels * bitDepth / 8))
+        val created = newPlayer(timeFilter, sampleRate, channels, bitDepth, maxSamples, !hiRes())
         created.apply {
             setStateCallback(object : SyncAudioPlayerCallback {
                 override fun onPlaybackStateChanged(state: SyncPlaybackState) {

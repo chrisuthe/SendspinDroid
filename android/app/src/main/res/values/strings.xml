@@ -131,6 +131,9 @@
     <string name="pref_sync_offset_summary">Adjust timing: positive delays playback, negative advances it</string>
     <string name="pref_sync_offset_dialog_title">Sync Offset (ms)</string>
     <string name="pref_codec_title">Preferred Audio Codec</string>
+    <string name="pref_codec_set_by_hires">Set by Hi-res audio</string>
+    <string name="pref_hires_title">Hi-res audio</string>
+    <string name="pref_hires_summary">Play each track at its own sample rate, up to 192 kHz 24-bit, over HDMI. Applies from the next connection.</string>
     <string name="pref_codec_unavailable_hint">Not available on this device</string>
 
     <!-- Switch Server dialog (was Disconnect dialog) -->

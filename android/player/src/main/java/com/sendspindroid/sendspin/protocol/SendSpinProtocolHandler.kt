@@ -273,6 +273,9 @@ abstract class SendSpinProtocolHandler(
      */
     protected abstract fun getSupportedFormats(): List<MessageBuilder.FormatEntry>
 
+    /** Whether [setPreferredCodec] may ask for one format on this connection. */
+    protected open fun canPreferFormat(): Boolean = true
+
     /**
      * Get the client app version reported in device_info.software_version.
      */
@@ -752,6 +755,10 @@ abstract class SendSpinProtocolHandler(
      * not advertise can only take effect on the next one.
      */
     fun setPreferredCodec(codec: String) {
+        if (!canPreferFormat()) {
+            Log.i(tag, "Hi-res audio is on: not preferring a format")
+            return
+        }
         val format = advertisedFormats.firstOrNull { it.codec == codec }
         if (format == null) {
             Log.i(tag, "Preferred codec $codec was not advertised on this connection; " +
