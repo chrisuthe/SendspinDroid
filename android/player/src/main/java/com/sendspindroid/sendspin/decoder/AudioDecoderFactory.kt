@@ -3,6 +3,7 @@ package com.sendspindroid.sendspin.decoder
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
+import android.media.MediaCodec
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.util.Log
@@ -97,6 +98,35 @@ object AudioDecoderFactory {
         }
 
         return depths.sorted()
+    }
+
+    /**
+     * Whether this device's FLAC decoder gives float output when asked, which
+     * is what keeps a 24-bit stream 24-bit. Probed once, with a throwaway
+     * decoder.
+     */
+    fun flacSupportsFloatOutput(): Boolean = flacFloatOutput
+
+    private val flacFloatOutput: Boolean by lazy {
+        var codec: MediaCodec? = null
+        try {
+            val format = MediaFormat.createAudioFormat(
+                MediaFormat.MIMETYPE_AUDIO_FLAC, SendSpinProtocol.AudioFormat.SAMPLE_RATE,
+                SendSpinProtocol.AudioFormat.CHANNELS
+            )
+            format.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
+            codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_FLAC)
+            codec.configure(format, null, null, 0)
+            codec.start()
+            val output = codec.outputFormat
+            output.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                output.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not probe FLAC float output: ${e.message}")
+            false
+        } finally {
+            codec?.release()
+        }
     }
 
     private fun isMediaCodecSupported(mimeType: String): Boolean {
