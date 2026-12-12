@@ -10,6 +10,7 @@ import android.os.Process
 import com.sendspindroid.logging.PlayerLog
 import com.sendspindroid.sendspin.audio.AudioSink
 import com.sendspindroid.sendspin.audio.AudioTrackSink
+import com.sendspindroid.sendspin.audio.trackEncodingFor
 import com.sendspindroid.sendspin.protocol.SendSpinProtocol
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -104,20 +105,8 @@ private fun defaultSinkFactory(
         2 -> AudioFormat.CHANNEL_OUT_STEREO
         else -> throw IllegalArgumentException("Unsupported channel count: $channels")
     }
-    val encoding = when (bitDepth) {
-        16 -> AudioFormat.ENCODING_PCM_16BIT
-        24 -> if (Build.VERSION.SDK_INT >= 31) {
-            AudioFormat.ENCODING_PCM_24BIT_PACKED
-        } else {
-            throw IllegalStateException("24-bit PCM requires API 31+, device is API ${Build.VERSION.SDK_INT}")
-        }
-        32 -> if (Build.VERSION.SDK_INT >= 31) {
-            AudioFormat.ENCODING_PCM_32BIT
-        } else {
-            throw IllegalStateException("32-bit PCM requires API 31+, device is API ${Build.VERSION.SDK_INT}")
-        }
-        else -> throw IllegalArgumentException("Unsupported bit depth: $bitDepth")
-    }
+    val encoding = trackEncodingFor(bitDepth, Build.VERSION.SDK_INT)
+        ?: throw IllegalStateException("${bitDepth}-bit PCM cannot be played on API ${Build.VERSION.SDK_INT}")
     val bytesPerFrame = channels * (bitDepth / 8)
     val track = AudioTrack.Builder()
         .setAudioAttributes(
@@ -137,7 +126,8 @@ private fun defaultSinkFactory(
         .setTransferMode(AudioTrack.MODE_STREAM)
         .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
         .build()
-    return AudioTrackSink(track, bytesPerFrame)
+    val packed24AsFloat = bitDepth == 24 && encoding == AudioFormat.ENCODING_PCM_FLOAT
+    return AudioTrackSink(track, bytesPerFrame, packed24AsFloat)
 }
 
 enum class PlaybackState {
@@ -517,30 +507,19 @@ class SyncAudioPlayer(
             }
         }
 
-        val encoding = when (bitDepth) {
-            16 -> AudioFormat.ENCODING_PCM_16BIT
-            24 -> if (Build.VERSION.SDK_INT >= 31) {
-                AudioFormat.ENCODING_PCM_24BIT_PACKED
-            } else {
-                PlayerLog.Audio.e("24-bit PCM requires API 31+, device is API ${Build.VERSION.SDK_INT}")
-                return
-            }
-            32 -> if (Build.VERSION.SDK_INT >= 31) {
-                AudioFormat.ENCODING_PCM_32BIT
-            } else {
-                PlayerLog.Audio.e("32-bit PCM requires API 31+, device is API ${Build.VERSION.SDK_INT}")
-                return
-            }
-            else -> {
-                PlayerLog.Audio.e("Unsupported bit depth: $bitDepth")
-                return
-            }
+        val encoding = trackEncodingFor(bitDepth, Build.VERSION.SDK_INT)
+        if (encoding == null) {
+            PlayerLog.Audio.e("${bitDepth}-bit PCM cannot be played on API ${Build.VERSION.SDK_INT}")
+            return
         }
 
         // Calculate minimum buffer size
         val minBufferSize = AudioTrack.getMinBufferSize(sampleRate, channelConfig, encoding)
-        // Use larger buffer for scheduling headroom
-        val bufferSize = maxOf(minBufferSize * BUFFER_SIZE_MULTIPLIER, sampleRate * bytesPerFrame) // ~1 second
+        // Use larger buffer for scheduling headroom. In the track's bytes,
+        // which are wider than ours when 24-bit goes out as float.
+        val trackBytesPerFrame =
+            if (encoding == AudioFormat.ENCODING_PCM_FLOAT) channels * 4 else bytesPerFrame
+        val bufferSize = maxOf(minBufferSize * BUFFER_SIZE_MULTIPLIER, sampleRate * trackBytesPerFrame) // ~1 second
 
         try {
             audioSink = sinkFactory(sampleRate, channels, bitDepth, bufferSize)
