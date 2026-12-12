@@ -127,6 +127,7 @@ fun SettingsScreen(
     val serverColors by viewModel.serverColors.collectAsStateWithLifecycle()
     val syncOffset by viewModel.syncOffset.collectAsStateWithLifecycle()
     val preferredCodec by viewModel.preferredCodec.collectAsStateWithLifecycle()
+    val hiResAudio by viewModel.hiResAudio.collectAsStateWithLifecycle()
     val supportedCodecs by viewModel.supportedCodecs.collectAsStateWithLifecycle()
     val lowMemoryMode by viewModel.lowMemoryMode.collectAsStateWithLifecycle()
     val highPowerMode by viewModel.highPowerMode.collectAsStateWithLifecycle()
@@ -265,8 +266,18 @@ fun SettingsScreen(
             )
             CodecPreference(
                 title = stringResource(R.string.pref_codec_title),
-                summary = getCodecDisplayName(preferredCodec),
+                summary = if (hiResAudio) {
+                    stringResource(R.string.pref_codec_set_by_hires)
+                } else {
+                    getCodecDisplayName(preferredCodec)
+                },
                 onClick = { showCodecDialog = true }
+            )
+            SwitchPreference(
+                title = stringResource(R.string.pref_hires_title),
+                summary = stringResource(R.string.pref_hires_summary),
+                checked = hiResAudio,
+                onCheckedChange = { viewModel.setHiResAudio(it) }
             )
 
             // Performance Category

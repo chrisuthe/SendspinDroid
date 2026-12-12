@@ -99,6 +99,7 @@ private fun defaultSinkFactory(
     channels: Int,
     bitDepth: Int,
     bufferSize: Int,
+    lowLatency: Boolean,
 ): AudioSink {
     val channelConfig = when (channels) {
         1 -> AudioFormat.CHANNEL_OUT_MONO
@@ -124,7 +125,9 @@ private fun defaultSinkFactory(
         )
         .setBufferSizeInBytes(bufferSize)
         .setTransferMode(AudioTrack.MODE_STREAM)
-        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+        .setPerformanceMode(
+            if (lowLatency) AudioTrack.PERFORMANCE_MODE_LOW_LATENCY else AudioTrack.PERFORMANCE_MODE_NONE
+        )
         .build()
     val packed24AsFloat = bitDepth == 24 && encoding == AudioFormat.ENCODING_PCM_FLOAT
     return AudioTrackSink(track, bytesPerFrame, packed24AsFloat)
@@ -188,11 +191,16 @@ class SyncAudioPlayer(
     private val maxQueueSamples: Long = 0,  // 0 = unlimited; >0 caps queue to this many samples
     // Injectable monotonic clock for testability; production default is System.nanoTime().
     private val nowNs: () -> Long = { System.nanoTime() },
+    // Whether the track asks for the low latency path. Hi-res does not: only
+    // the normal path has been seen to reach the receiver at the track's rate.
+    private val lowLatency: Boolean = true,
     // Injectable audio sink factory for testability; production default wraps AudioTrack.
     // The bufferSize parameter is precomputed (via AudioTrack.getMinBufferSize + multiplier)
     // and passed in rather than queried inside the factory.
     private val sinkFactory: (sampleRate: Int, channels: Int, bitDepth: Int, bufferSize: Int) -> AudioSink =
-        ::defaultSinkFactory,
+        { rate, channelCount, depth, size ->
+            defaultSinkFactory(rate, channelCount, depth, size, lowLatency)
+        },
 ) {
     companion object {
         // Sync correction thresholds (microseconds), from the spec's suggested

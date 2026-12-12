@@ -2,6 +2,7 @@ package com.sendspindroid
 
 import android.app.ActivityManager
 import android.content.Context
+import com.sendspindroid.sendspin.audio.OutputCapabilities
 import android.content.SharedPreferences
 import android.os.Build
 import android.util.Log
@@ -57,6 +58,7 @@ object UserSettings {
     const val KEY_SYNC_OFFSET_MS = "sync_offset_ms"
     const val KEY_LOW_MEMORY_MODE = "low_memory_mode"
     const val KEY_PREFERRED_CODEC = "preferred_codec"
+    const val KEY_HIRES_AUDIO = "hires_audio"
     const val KEY_FULL_SCREEN_MODE = "full_screen_mode"
     const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     const val KEY_HIGH_POWER_MODE = "high_power_mode"
@@ -665,6 +667,18 @@ object UserSettings {
     var serverColors: Boolean
         get() = prefs?.getBoolean(KEY_SERVER_COLORS, true) ?: true
         set(value) { prefs?.edit()?.putBoolean(KEY_SERVER_COLORS, value)?.apply() }
+
+    /**
+     * Whether each track plays at its own sample rate and depth (Settings,
+     * "Hi-res audio"). Off by default. Read when a connection says hello.
+     */
+    var hiResAudio: Boolean
+        get() = prefs?.getBoolean(KEY_HIRES_AUDIO, false) ?: false
+        set(value) { prefs?.edit()?.putBoolean(KEY_HIRES_AUDIO, value)?.apply() }
+
+    /** The rates to advertise with [hiResAudio] on. */
+    fun hiResSampleRates(): List<Int> =
+        appContext?.let { OutputCapabilities.hiResRates(it) } ?: listOf(48_000)
 
     /**
      * Gets the preferred audio codec for streaming.

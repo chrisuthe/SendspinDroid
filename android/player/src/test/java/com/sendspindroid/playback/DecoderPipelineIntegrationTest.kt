@@ -476,7 +476,7 @@ class DecoderPipelineIntegrationTest {
             playerMuted = { false },
             mainDispatcher = dispatcher,
             decodeDispatcher = dispatcher,
-            newPlayer = { _, _, _, _, _ -> player },
+            newPlayer = { _, _, _, _, _, _ -> player },
         ).also { it.client = mockk<SendSpin>(relaxed = true) }
 
         fun onStreamStart(

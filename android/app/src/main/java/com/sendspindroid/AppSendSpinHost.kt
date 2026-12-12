@@ -15,6 +15,9 @@ object AppSendSpinHost : SendSpinHost {
     override val highPowerMode: Boolean get() = UserSettings.highPowerMode
     override val serverColors: Boolean get() = UserSettings.serverColors
 
+    override val hiResAudio: Boolean get() = UserSettings.hiResAudio
+    override fun hiResSampleRates(): List<Int> = UserSettings.hiResSampleRates()
+
     override fun preferredCodec(): String = UserSettings.getPreferredCodec()
     override fun outputDelayMs(): Int = UserSettings.getOutputDelayMs()
     override fun setOutputDelayMs(delayMs: Int) {

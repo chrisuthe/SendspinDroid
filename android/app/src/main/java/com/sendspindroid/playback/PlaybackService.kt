@@ -158,6 +158,7 @@ class PlaybackService : MediaLibraryService() {
             }
         },
         lowMemoryMode = { UserSettings.lowMemoryMode },
+        hiRes = { UserSettings.hiResAudio && !UserSettings.lowMemoryMode },
         playerMuted = { UserSettings.getPlayerMuted() },
         // Synchronous messages, as mainHandler posts: Dispatchers.Main posts
         // asynchronous ones, which overtake mainHandler's (onStateChanged's

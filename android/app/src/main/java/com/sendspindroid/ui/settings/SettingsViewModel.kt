@@ -112,6 +112,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val serverColors: StateFlow<Boolean> = _serverColors.asStateFlow()
 
     // Audio settings
+    private val _hiResAudio = MutableStateFlow(UserSettings.hiResAudio)
+    val hiResAudio: StateFlow<Boolean> = _hiResAudio.asStateFlow()
+
     private val _syncOffset = MutableStateFlow(UserSettings.getSyncOffsetMs())
     val syncOffset: StateFlow<Int> = _syncOffset.asStateFlow()
 
@@ -220,6 +223,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     // Audio settings
+    fun setHiResAudio(enabled: Boolean) {
+        UserSettings.hiResAudio = enabled
+        _hiResAudio.value = enabled
+    }
+
     fun setSyncOffset(offset: Int) {
         val clamped = offset.coerceIn(SYNC_OFFSET_MIN_MS, SYNC_OFFSET_MAX_MS)
         UserSettings.setSyncOffsetMs(clamped)

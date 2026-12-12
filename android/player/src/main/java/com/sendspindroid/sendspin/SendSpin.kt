@@ -804,7 +804,23 @@ class SendSpin(
 
     override fun persistOutputDelayMs(delayMs: Int) = host.setOutputDelayMs(delayMs)
 
+    // Whether this connection's hello listed the hi-res formats
+    @Volatile
+    private var advertisedHiRes = false
+
+    // A preferred format names one rate and depth, which would have the
+    // server convert every track to it
+    override fun canPreferFormat(): Boolean = !advertisedHiRes
+
     override fun getSupportedFormats(): List<MessageBuilder.FormatEntry> {
+        advertisedHiRes = host.hiResAudio && !isLowMemoryMode()
+        if (advertisedHiRes) {
+            return MessageBuilder.buildHiResFormats(
+                sampleRates = host.hiResSampleRates(),
+                flacBitDepths = if (AudioDecoderFactory.flacSupportsFloatOutput()) listOf(24, 16) else listOf(16),
+                isCodecSupported = { AudioDecoderFactory.isCodecSupported(it) }
+            )
+        }
         val bitDepths = if (isLowMemoryMode()) {
             listOf(16)
         } else {
