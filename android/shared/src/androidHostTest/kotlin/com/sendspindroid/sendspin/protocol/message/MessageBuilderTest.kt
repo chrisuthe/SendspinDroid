@@ -277,6 +277,12 @@ class MessageBuilderTest {
         )
     }
 
+    @Test
+    fun calculateBufferCapacity_cappedAt32MiB() {
+        val formats = listOf(MessageBuilder.FormatEntry("pcm", 192000, 2, 24))
+        assertEquals(33_554_432, MessageBuilder.calculateBufferCapacity(formats, 35))
+    }
+
     // --- buildHiResFormats ---
 
     @Test

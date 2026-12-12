@@ -668,11 +668,12 @@ class SendSpinEngine(
         // DURATION_NORMAL_SEC at the highest PCM byte rate advertised, so
         // twice it holds 16-bit PCM. Uncapped, an Opus backlog filling it
         // would decode to 13-17 minutes (150-200 MB). Low memory mode: ~10 s.
-        val maxSamples = sampleRate.toLong() * if (lowMemoryMode()) {
+        val secondsCap = sampleRate.toLong() * if (lowMemoryMode()) {
             SendSpinProtocol.Buffer.DURATION_LOW_MEM_SEC
         } else {
             2 * SendSpinProtocol.Buffer.DURATION_NORMAL_SEC
         }
+        val maxSamples = minOf(secondsCap, SendSpinProtocol.Buffer.MAX_BYTES.toLong() / (channels * bitDepth / 8))
         val created = newPlayer(timeFilter, sampleRate, channels, bitDepth, maxSamples)
         created.apply {
             setStateCallback(object : SyncAudioPlayerCallback {

@@ -424,7 +424,9 @@ object MessageBuilder {
             ?: (SendSpinProtocol.AudioFormat.SAMPLE_RATE
                     * SendSpinProtocol.AudioFormat.CHANNELS
                     * (SendSpinProtocol.AudioFormat.BIT_DEPTH / 8))
-        return durationSec * maxPcmBytesPerSec
+        return (durationSec.toLong() * maxPcmBytesPerSec)
+            .coerceAtMost(SendSpinProtocol.Buffer.MAX_BYTES.toLong())
+            .toInt()
     }
 
     /**

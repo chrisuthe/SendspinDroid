@@ -123,6 +123,12 @@ object SendSpinProtocol {
     object Buffer {
         const val DURATION_NORMAL_SEC = 35    // 30s target + 5s sync headroom
         const val DURATION_LOW_MEM_SEC = 10
+
+        /**
+         * Ceiling for `buffer_capacity` and for the decoded queue. At hi-res
+         * the durations above would be 40 to 80 MB.
+         */
+        const val MAX_BYTES = 32 * 1024 * 1024
     }
 
     /**

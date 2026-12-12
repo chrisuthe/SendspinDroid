@@ -389,6 +389,14 @@ class SendSpinEngineTest {
     }
 
     @Test
+    fun `the decoded queue is capped in bytes at hi-res`() {
+        engine.onStreamStart("pcm", 192_000, 2, 24, null)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(5_592_405L, queueCaps.single())
+    }
+
+    @Test
     fun `the decoded queue is capped in normal mode too`() {
         startStream()
 
