@@ -815,9 +815,12 @@ class SendSpin(
     override fun getSupportedFormats(): List<MessageBuilder.FormatEntry> {
         advertisedHiRes = host.hiResAudio && !isLowMemoryMode()
         if (advertisedHiRes) {
+            val rates = host.hiResSampleRates()
+            val flacBitDepths = if (AudioDecoderFactory.flacSupportsFloatOutput()) listOf(24, 16) else listOf(16)
+            Log.i(tag, "Hi-res audio: advertising rates $rates, FLAC bit depths $flacBitDepths")
             return MessageBuilder.buildHiResFormats(
-                sampleRates = host.hiResSampleRates(),
-                flacBitDepths = if (AudioDecoderFactory.flacSupportsFloatOutput()) listOf(24, 16) else listOf(16),
+                sampleRates = rates,
+                flacBitDepths = flacBitDepths,
                 isCodecSupported = { AudioDecoderFactory.isCodecSupported(it) }
             )
         }

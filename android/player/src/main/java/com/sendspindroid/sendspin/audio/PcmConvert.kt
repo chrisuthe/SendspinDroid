@@ -56,6 +56,16 @@ object PcmConvert {
         return out
     }
 
+    /** Narrows 32 bit PCM to packed 24 bit: each sample loses its low byte. */
+    fun pcm32ToPacked24(src: ByteArray): ByteArray {
+        val samples = src.size / 4
+        val out = ByteArray(samples * 3)
+        for (i in 0 until samples) {
+            src.copyInto(out, i * 3, i * 4 + 1, i * 4 + 4)
+        }
+        return out
+    }
+
     /** Widens 16 bit PCM to packed 24 bit: each sample gets a zero low byte. */
     fun pcm16ToPacked24(src: ByteArray): ByteArray {
         val samples = src.size / 2

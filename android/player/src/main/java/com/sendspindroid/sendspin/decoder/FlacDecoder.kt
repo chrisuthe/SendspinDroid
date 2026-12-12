@@ -75,8 +75,9 @@ class FlacDecoder : MediaCodecDecoder(MediaFormat.MIMETYPE_AUDIO_FLAC) {
 
     private fun atStreamDepth(decoded: List<DecodedAudio>): List<DecodedAudio> {
         if (bitDepth <= 16) return decoded
-        // The codec names its encoding only when it is not 16-bit
-        val output = outputFormat
+        // The codec names its encoding only when it is not 16-bit. Ask it if
+        // it has not announced a format yet: it was asked for float.
+        val output = outputFormat ?: mediaCodec?.outputFormat
         val encoding = if (output != null && output.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
             output.getInteger(MediaFormat.KEY_PCM_ENCODING)
         } else {
@@ -89,14 +90,17 @@ class FlacDecoder : MediaCodecDecoder(MediaFormat.MIMETYPE_AUDIO_FLAC) {
 /**
  * [pcm], as the codec put it out in [outputEncoding], in the layout of a
  * stream of [bitDepth]. Only a 24 bit stream needs anything done: a codec that
- * put out packed 24 bit already has it, and one that put out 16 bit is widened
- * so its bytes are not read as 24 bit samples.
+ * put out packed 24 bit already has it, and the others are converted so their
+ * bytes are not read as 24 bit samples. An encoding that cannot be converted
+ * gives nothing: silence, never noise.
  */
 internal fun toStreamDepth(pcm: ByteArray, outputEncoding: Int, bitDepth: Int): ByteArray {
     if (bitDepth != 24) return pcm
     return when (outputEncoding) {
+        AudioFormat.ENCODING_PCM_24BIT_PACKED -> pcm
         AudioFormat.ENCODING_PCM_FLOAT -> PcmConvert.floatLeToPacked24(pcm)
         AudioFormat.ENCODING_PCM_16BIT -> PcmConvert.pcm16ToPacked24(pcm)
-        else -> pcm
+        AudioFormat.ENCODING_PCM_32BIT -> PcmConvert.pcm32ToPacked24(pcm)
+        else -> ByteArray(0)
     }
 }
