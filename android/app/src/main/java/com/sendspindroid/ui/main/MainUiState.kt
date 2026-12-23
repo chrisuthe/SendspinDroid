@@ -46,6 +46,27 @@ sealed class ArtworkSource {
 }
 
 /**
+ * What the album art card shows for [metadata]: null for a track without art.
+ *
+ * @param serverImage the image the server sent over the connection. The
+ *   session carries a small copy of it, so it goes first, unless the session's
+ *   image came from a URL instead.
+ */
+internal fun artworkSourceOf(
+    metadata: androidx.media3.common.MediaMetadata,
+    serverImage: kotlin.ByteArray?,
+): ArtworkSource? {
+    val data = metadata.artworkData
+    val uri = metadata.artworkUri
+    return when {
+        data != null && data.isNotEmpty() ->
+            ArtworkSource.ByteArray(serverImage?.takeIf { uri == null } ?: data)
+        uri != null -> ArtworkSource.Uri(uri)
+        else -> null
+    }
+}
+
+/**
  * State for reconnection indicator.
  */
 data class ReconnectingState(

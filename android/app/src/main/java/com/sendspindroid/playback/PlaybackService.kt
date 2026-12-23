@@ -435,6 +435,12 @@ class PlaybackService : MediaLibraryService() {
     private var becomingNoisyReceiver: BroadcastReceiver? = null
 
     companion object {
+        // The album image as the server sent it, for the album art card. The
+        // session's copy is scaled to MAX_ARTWORK_SIZE, which is too small
+        // for a card that fills half a TV. Null when the server sent none.
+        private val _albumArtwork = MutableStateFlow<ByteArray?>(null)
+        val albumArtwork: StateFlow<ByteArray?> = _albumArtwork.asStateFlow()
+
         // The artist image the server sends on its own artwork channel, for
         // the second page of the album art card. In-process: it is a few
         // tens of kilobytes that only the activity wants, not session
@@ -580,8 +586,8 @@ class PlaybackService : MediaLibraryService() {
         // Max artwork bitmap dimension (px) for MediaMetadata / notifications.
         // Notifications only display small thumbnails; 300px is more than
         // sufficient and avoids wasting memory on full-resolution bitmaps.
-        // The UI loads artwork independently via URL so this does not affect
-        // in-app display quality.
+        // The UI loads artwork independently, from its URL or albumArtwork,
+        // so this does not affect in-app display quality.
         private const val MAX_ARTWORK_SIZE = 300
 
         // Browse tree media IDs and content style hints live in AutoBrowseTree
@@ -913,6 +919,7 @@ class PlaybackService : MediaLibraryService() {
 
                 // Clear playback state on disconnect
                 _playbackState.value = _playbackState.value.withConnectionEnded()
+                _albumArtwork.value = null
                 _artistArtwork.value = null
                 _serverColors.value = null
                 lastArtworkUrl = null
@@ -1456,6 +1463,7 @@ class PlaybackService : MediaLibraryService() {
                     // An image that does not decode still replaces the one
                     // before it; effectiveArtwork decides whether it is shown.
                     binaryArtwork = scaled
+                    _albumArtwork.value = imageData.takeIf { scaled != null }
                     updateMediaMetadata(
                         _playbackState.value.title ?: "",
                         _playbackState.value.artist ?: "",
@@ -1476,6 +1484,7 @@ class PlaybackService : MediaLibraryService() {
                 Log.d(TAG, "Artwork cleared by server (empty payload)")
                 binaryArtworkGeneration++
                 binaryArtwork = null
+                _albumArtwork.value = null
                 updateMediaMetadata(
                     _playbackState.value.title ?: "",
                     _playbackState.value.artist ?: "",

@@ -74,6 +74,7 @@ import kotlin.math.roundToInt
 import com.sendspindroid.ui.main.MainActivityViewModel
 import com.sendspindroid.ui.main.PlaybackState
 import com.sendspindroid.ui.main.ArtworkSource
+import com.sendspindroid.ui.main.artworkSourceOf
 import com.sendspindroid.ui.main.ServerListScreen
 import com.sendspindroid.ui.main.components.ConnectionModeState
 import com.sendspindroid.ui.main.components.SEEK_STEP_MS
@@ -1988,24 +1989,13 @@ class MainActivity : AppCompatActivity() {
      * Updates album art from MediaMetadata.
      *
      * Tries to load artwork from:
-     * 1. artworkData (byte array embedded in metadata)
+     * 1. the image the server sent, or artworkData (byte array embedded in
+     *    metadata), a smaller copy of it
      * 2. artworkUri (URI reference)
      */
     private fun updateAlbumArt(mediaMetadata: MediaMetadata) {
-        val artworkData = mediaMetadata.artworkData
-        val artworkUri = mediaMetadata.artworkUri
-
-        when {
-            artworkData != null && artworkData.isNotEmpty() -> {
-                viewModel.updateArtwork(ArtworkSource.ByteArray(artworkData))
-            }
-            artworkUri != null -> {
-                viewModel.updateArtwork(ArtworkSource.Uri(artworkUri))
-            }
-            else -> {
-                viewModel.clearArtwork()
-            }
-        }
+        val source = artworkSourceOf(mediaMetadata, PlaybackService.albumArtwork.value)
+        if (source != null) viewModel.updateArtwork(source) else viewModel.clearArtwork()
     }
 
     /**

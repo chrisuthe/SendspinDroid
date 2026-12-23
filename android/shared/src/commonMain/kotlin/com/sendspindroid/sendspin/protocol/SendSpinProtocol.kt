@@ -89,10 +89,14 @@ object SendSpinProtocol {
      * Artwork request constants for the `client/state` artwork object.
      */
     object Artwork {
-        const val REQUEST_SIZE = 500  // Requested artwork width/height in pixels
+        /**
+         * Requested artwork width/height in pixels. The largest cards are
+         * 340 dp on a TV and most of a phone's width: 700 to 1000 pixels.
+         */
+        const val REQUEST_SIZE = 1000
 
         // The artist image is shown in the same card as the album art.
-        const val ARTIST_REQUEST_SIZE = 500
+        const val ARTIST_REQUEST_SIZE = 1000
 
         const val ALBUM_CHANNEL = 0
         const val ARTIST_CHANNEL = 1
