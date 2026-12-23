@@ -187,6 +187,12 @@ class InboundConnections(
         open.forEach { it.client.leaveIfAdmittedBy(pskId) }
     }
 
+    /** Unpaired access was turned off: see [SendSpin.leaveIfUnpaired]. */
+    fun leaveIfUnpaired() {
+        val open = synchronized(lock) { connections.toList() }
+        open.forEach { it.client.leaveIfUnpaired() }
+    }
+
     /**
      * Stop taking connections and end the ones there are. The caller has
      * already stopped playing from the held one.

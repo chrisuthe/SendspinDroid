@@ -216,6 +216,8 @@
     <string name="paired_server_forget_message">This removes the pairing on this device only. The server will still list this player and will not connect until you pair again. If this server is connected now, the connection ends.</string>
     <string name="pref_dynamic_pairing_code_title">Dynamic pairing code</string>
     <string name="pref_dynamic_pairing_code_summary">Also lets a server pair using a 6-digit code or a QR code shown on this device, which you type or scan into the server. The pairing token keeps working. Experimental.</string>
+    <string name="pref_unpaired_access_title">Allow unpaired servers</string>
+    <string name="pref_unpaired_access_summary">Lets any server on your network play on this device without pairing. Turn this off to accept only servers you have paired. Servers playing without pairing are disconnected.</string>
     <string name="debug_share_chooser_title">Share Debug Log</string>
     <string name="debug_log_exported">Debug log exported</string>
     <string name="debug_log_export_failed">Failed to export debug log</string>

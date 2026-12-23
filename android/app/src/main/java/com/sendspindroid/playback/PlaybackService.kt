@@ -760,6 +760,14 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        // Unpaired access was turned off in Settings: connections relying on it end.
+        serviceScope.launch {
+            PairedServers.pairingRequired.collect {
+                dialClient?.leaveIfUnpaired()
+                inboundConnections.leaveIfUnpaired()
+            }
+        }
+
         // NetworkEvent observer: dispatches Android-specific events (identity/link-address changes)
         // that cannot be encoded in the platform-neutral NetworkState.
         serviceScope.launch {
