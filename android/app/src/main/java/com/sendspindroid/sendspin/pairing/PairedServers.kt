@@ -49,6 +49,27 @@ object PairedServers {
      */
     val forgotten: SharedFlow<String> = _forgotten.asSharedFlow()
 
+    private val _pairingRequired = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /**
+     * Emits when the user turned unpaired access off, for whoever holds a
+     * connection that relied on it.
+     */
+    val pairingRequired: SharedFlow<Unit> = _pairingRequired.asSharedFlow()
+
+    /**
+     * Whether servers without a pairing record may play on this device. The
+     * setting is stored first, so that a server connecting again at once
+     * already meets the new one.
+     *
+     * @return false if it could not be stored, and so did not change.
+     */
+    fun setUnpairedAccess(enabled: Boolean): Boolean {
+        if (!UserSettings.setUnpairedAccessEnabled(enabled)) return false
+        if (!enabled) _pairingRequired.tryEmit(Unit)
+        return true
+    }
+
     /** Read the trust store again. */
     fun refresh() {
         _servers.value = UserSettings.getOrCreateTrustStore().listRecords().map { record ->

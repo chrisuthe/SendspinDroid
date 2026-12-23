@@ -118,6 +118,7 @@ fun SettingsScreen(
 ) {
     val playerName by viewModel.playerName.collectAsStateWithLifecycle()
     val dynamicPairingCodeEnabled by viewModel.dynamicPairingCodeEnabled.collectAsStateWithLifecycle()
+    val unpairedAccessEnabled by viewModel.unpairedAccessEnabled.collectAsStateWithLifecycle()
     val pairedServers by viewModel.pairedServers.collectAsStateWithLifecycle()
     val lastPairingOutcome by viewModel.lastPairingOutcome.collectAsStateWithLifecycle()
     val fullscreenMode by viewModel.fullscreenMode.collectAsStateWithLifecycle()
@@ -205,6 +206,12 @@ fun SettingsScreen(
                 checked = dynamicPairingCodeEnabled,
                 onCheckedChange = { viewModel.setDynamicPairingCodeEnabled(it) },
                 modifier = Modifier.focusRequester(dynamicPairingFocusRequester)
+            )
+            SwitchPreference(
+                title = stringResource(R.string.pref_unpaired_access_title),
+                summary = stringResource(R.string.pref_unpaired_access_summary),
+                checked = unpairedAccessEnabled,
+                onCheckedChange = { viewModel.setUnpairedAccessEnabled(it) }
             )
 
             // Display Category

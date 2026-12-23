@@ -95,6 +95,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         _dynamicPairingCodeEnabled.value = enabled
     }
 
+    private val _unpairedAccessEnabled = MutableStateFlow(UserSettings.getUnpairedAccessEnabled())
+    val unpairedAccessEnabled: StateFlow<Boolean> = _unpairedAccessEnabled.asStateFlow()
+
+    fun setUnpairedAccessEnabled(enabled: Boolean) {
+        // Not shown as changed unless it was: this one guards who may play here.
+        if (PairedServers.setUnpairedAccess(enabled)) _unpairedAccessEnabled.value = enabled
+    }
+
     // Display settings
     private val _fullscreenMode = MutableStateFlow(UserSettings.fullScreenMode)
     val fullscreenMode: StateFlow<Boolean> = _fullscreenMode.asStateFlow()

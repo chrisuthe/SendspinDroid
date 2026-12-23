@@ -1140,6 +1140,18 @@ class SendSpin(
     }
 
     /**
+     * The user turned unpaired access off: "A client that stops admitting
+     * unpaired access closes any connection relying on it with
+     * `client/goodbye` reason `'pairing_required'`". A session on a pairing
+     * record, or one pairing with the token, does not rely on it and stays.
+     */
+    fun leaveIfUnpaired() {
+        if (matchedPsk?.category == PskCategory.SENTINEL) {
+            leave(GoodbyeReason.PAIRING_REQUIRED, reconnect = false)
+        }
+    }
+
+    /**
      * Say why we are leaving, then end the connection: every deliberate
      * disconnect.
      *

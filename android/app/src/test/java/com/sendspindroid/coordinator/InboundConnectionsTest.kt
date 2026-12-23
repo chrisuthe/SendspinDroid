@@ -404,6 +404,33 @@ class InboundConnectionsTest : E2ETestBase() {
         assertFalse(again.transport.closed)
     }
 
+    // ---- turning unpaired access off ----
+
+    @Test
+    fun `turning unpaired access off ends an unpaired connection as pairing_required`() {
+        inbound.open()
+        val a = Server("a").connect(PskCategory.SENTINEL).activate("playback")
+
+        inbound.leaveIfUnpaired()
+        scope.runCurrent()
+
+        assertTrue(a.toldGoodbye("pairing_required"))
+        assertTrue(a.transport.closed)
+        verify(exactly = 1) { a.callback.onDisconnected(false) }
+        verify(exactly = 0) { a.callback.onDisconnected(true) }
+    }
+
+    @Test
+    fun `turning unpaired access off leaves a paired connection alone`() {
+        inbound.open()
+        val a = Server("a").connect(PskCategory.LONG_TERM, key = 4).activate("playback")
+
+        inbound.leaveIfUnpaired()
+        scope.runCurrent()
+
+        assertFalse(a.transport.closed)
+    }
+
     // ---- stopping ----
 
     @Test
