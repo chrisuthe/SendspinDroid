@@ -1625,6 +1625,8 @@ class PlaybackService : MediaLibraryService() {
             album = state.album.orEmpty(),
             artwork = effectiveArtwork,
             artworkUri = state.artworkUrl?.let { Uri.parse(it) },
+            // Without this the last track's image stays for a track with none
+            clearArtwork = effectiveArtwork == null,
             albumArtist = state.albumArtist,
             year = state.year,
             trackNumber = state.track

@@ -20,6 +20,7 @@ import io.mockk.mockkObject
 import io.mockk.runs
 import io.mockk.unmockkAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.ByteArrayOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,6 +159,49 @@ class PlaybackServiceMetadataTest {
         assertEquals("Various Artists", session.albumArtist?.toString())
         assertEquals(1999, session.recordingYear)
         assertEquals(7, session.trackNumber)
+    }
+
+    @Test
+    fun `a track without an image shows none of the last track's`() {
+        metadataArrives(compilationTrack.copy(artworkUrl = "http://server/1.jpg"))
+        urlArtworkArrives()
+        assertNotNull(sessionMetadata().artworkData)
+
+        metadataArrives(bareTrack)
+
+        assertNull(sessionMetadata().artworkData)
+        assertNull(sessionMetadata().artworkUri)
+    }
+
+    @Test
+    fun `an image the server clears leaves the session`() {
+        metadataArrives(bareTrack)
+        val image = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        callback.onArtwork(image)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (sessionMetadata().artworkData == null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+            idle()
+        }
+        assertNotNull(sessionMetadata().artworkData)
+
+        callback.onArtworkCleared()
+        idle()
+
+        assertNull(sessionMetadata().artworkData)
+    }
+
+    @Test
+    fun `the next track's image URL replaces the last track's image`() {
+        metadataArrives(compilationTrack.copy(artworkUrl = "http://server/1.jpg"))
+        urlArtworkArrives()
+
+        metadataArrives(bareTrack.copy(artworkUrl = "http://server/2.jpg"))
+
+        assertNull(sessionMetadata().artworkData)
+        assertEquals("http://server/2.jpg", sessionMetadata().artworkUri?.toString())
     }
 
     @Test

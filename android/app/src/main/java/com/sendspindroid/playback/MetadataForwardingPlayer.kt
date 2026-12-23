@@ -81,7 +81,8 @@ class MetadataForwardingPlayer(player: Player) : ForwardingPlayer(player) {
      * @param album Album name (null = preserve, empty = clear)
      * @param artwork Album artwork bitmap (null = preserve existing)
      * @param artworkUri Artwork URL (null = preserve, empty = clear)
-     * @param clearArtwork If true, clears artwork even when bitmap is null
+     * @param clearArtwork If true and [artwork] is null, drops the previous image
+     *   and URL; an [artworkUri] given with it is kept
      * @param albumArtist Album artist (null or empty = none)
      * @param year Release year (null = none)
      * @param trackNumber Track number on the album (null = none)
@@ -112,6 +113,11 @@ class MetadataForwardingPlayer(player: Player) : ForwardingPlayer(player) {
         if (album != null) {
             currentAlbum = album.ifEmpty { null }
         }
+        if (clearArtwork && artwork == null) {
+            // First, so a URL that comes with it is kept
+            currentArtworkData = null
+            currentArtworkUri = null
+        }
         if (artworkUri != null) {
             currentArtworkUri = if (artworkUri.toString().isEmpty()) null else artworkUri
         }
@@ -125,10 +131,6 @@ class MetadataForwardingPlayer(player: Player) : ForwardingPlayer(player) {
                 artwork.compress(Bitmap.CompressFormat.JPEG, 90, stream)
                 stream.toByteArray()
             }
-        } else if (clearArtwork) {
-            // Explicitly clear artwork (new track has no artwork)
-            currentArtworkData = null
-            currentArtworkUri = null
         }
 
         // Rebuild cached metadata
