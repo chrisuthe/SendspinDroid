@@ -20,7 +20,9 @@ import io.mockk.mockkObject
 import io.mockk.runs
 import io.mockk.unmockkAll
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.ByteArrayOutputStream
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -267,5 +269,24 @@ class PlaybackServiceMetadataTest {
         // the client's position", so there is nothing to advance.
         metadataArrives(bareTrack)
         assertEquals(0, service.playbackState.value.playbackSpeed)
+    }
+
+    @Test
+    fun `the image the server sends is kept at full size for the screen`() {
+        val image = ByteArrayOutputStream().also {
+            Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+
+        callback.onArtwork(image)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (PlaybackService.albumArtwork.value == null && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+            idle()
+        }
+        assertArrayEquals(image, PlaybackService.albumArtwork.value)
+
+        callback.onArtworkCleared()
+        idle()
+        assertNull(PlaybackService.albumArtwork.value)
     }
 }

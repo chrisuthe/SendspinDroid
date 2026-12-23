@@ -78,8 +78,8 @@ class SessionSequenceTest {
         assertTrue(
             state.contains(
                 "\"artwork\":{\"channels\":[{\"source\":\"album\",\"format\":\"jpeg\"," +
-                    "\"width\":500,\"height\":500},{\"source\":\"artist\",\"format\":\"jpeg\"," +
-                    "\"width\":500,\"height\":500}]}"
+                    "\"width\":1000,\"height\":1000},{\"source\":\"artist\",\"format\":\"jpeg\"," +
+                    "\"width\":1000,\"height\":1000}]}"
             )
         )
     }
